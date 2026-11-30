@@ -4,6 +4,7 @@ import {
   PromotionUpsertSchema,
   type PromotionUpsertInput,
   CommissionSettleSchema,
+  CommissionPaySchema,
   CreditNoteCreateInput,
   CreditNoteCreateSchema,
   DebitNoteCreateInput,
@@ -310,5 +311,25 @@ export class SalesController {
   @RequirePermissions('sales.commissions.manage')
   settle(@Ctx() ctx: RequestContext, @Body(new ZodPipe(CommissionSettleSchema)) b: z.infer<typeof CommissionSettleSchema>) {
     return this.commissions.settle(ctx, b);
+  }
+
+  /** Pagar comisiones liquidadas: mueve dinero, así que exige también registrar movimientos de tesorería. */
+  @Post('commissions/pay')
+  @RequirePermissions('sales.commissions.manage', 'treasury.move')
+  payCommissions(@Ctx() ctx: RequestContext, @Body(new ZodPipe(CommissionPaySchema)) b: z.infer<typeof CommissionPaySchema>) {
+    return this.commissions.pay(ctx, b);
+  }
+
+  /** Cuenta corriente de comisiones del vendedor. */
+  @Get('commissions/account/:sellerUserId')
+  @RequirePermissions('sales.commissions.manage')
+  commissionAccount(@Ctx() ctx: RequestContext, @Param('sellerUserId', ParseUUIDPipe) sellerUserId: string) {
+    return this.commissions.statement(ctx, sellerUserId);
+  }
+
+  @Get('commissions/mine/account')
+  @RequirePermissions('sales.view')
+  myCommissionAccount(@Ctx() ctx: RequestContext) {
+    return this.commissions.statement(ctx, ctx.userId);
   }
 }

@@ -361,25 +361,40 @@ Reglas:
 
 ## Comisiones
 
-- Ruta: `/ventas/comisiones` · Con `sales.commissions.manage` se ve la pantalla «Comisiones» completa; con solo `sales.view` se ve «Mis comisiones» (únicamente lo propio, con «Pendiente de liquidar»).
-- Regla: la comisión se calcula **sobre lo cobrado**, no sobre lo facturado. Se devenga cuando un **recibo** se imputa a una **factura** que tiene vendedor y % de comisión. Base por defecto: neto sin IVA (cobrar el 50 % de la factura = 50 % de su neto). Revertir la imputación o anular el recibo genera la comisión negativa.
+- Ruta: `/ventas/comisiones` · Con `sales.commissions.manage` se ve la pantalla «Comisiones» completa; con solo `sales.view` se ve «Mis comisiones» (únicamente lo propio).
+- En esta empresa la comisión **es el sueldo del vendedor**: no tiene sueldo fijo. Se liquida cada semana y se le paga en efectivo o por transferencia. El % habitual es **10 %**.
+- Regla: la comisión se calcula **sobre lo cobrado, sin IVA**, no sobre lo facturado. Se devenga cuando un **recibo** se imputa a una **factura** que tiene vendedor y % de comisión (cobrar el 50 % de la factura = 50 % de su neto). Revertir la imputación o anular el recibo genera la comisión negativa.
+- Ejemplo: factura de $ 121.000 (neto $ 100.000 + IVA 21 %). El cliente paga $ 60.500 → base $ 50.000 → comisión al 10 % = $ 5.000.
 - Las notas de crédito aplicadas a la factura no generan ni descuentan comisión.
 - El % se toma del vendedor **al emitir la factura** y queda fijo en ella; cambiar el % solo rige para facturas futuras.
 
 ### Cómo configurar un vendedor
 
 1. «Comisiones» → cuadro «Vendedores» (lista los usuarios activos de la empresa).
-2. Escribí el % en la fila del usuario → «Guardar». Queda con badge «Vendedor» y aparece en el selector «Vendedor» de la ficha del cliente.
+2. Escribí el % en la fila del usuario (si se deja vacío se usa 10 %) → «Hacer vendedor» (o «Guardar» si ya es vendedor). Queda con badge «Vendedor» y aparece en el selector «Vendedor» de la ficha del cliente.
 3. «Quitar» lo desactiva como vendedor.
 - El % debe estar entre 0 y 99,99.
 
-### Cómo liquidar comisiones
+### Cuenta de cada vendedor (saldo a pagar)
 
-1. Cuadro «Pendiente de liquidar»: elegí «Cobros hasta» (fecha).
-2. «Liquidar» en la fila del vendedor. Agrupa todas sus comisiones pendientes (incluidas las negativas) con cobro hasta esa fecha. Mensaje: «Liquidación LC-… por $ X.»
-3. El pago se registra con los sueldos, fuera del sistema.
-- Error: «No hay comisiones pendientes hasta esa fecha.»
-- Tabla «Detalle» (filtro «Solo pendientes»): Cobro, Vendedor, Factura, Base cobrada, %, Comisión, Liquidación («Pendiente» o número LC).
+Cuadro «Cuenta de cada vendedor», una fila por vendedor:
+- «Cobrado sin liquidar»: comisiones de cobros todavía no liquidados.
+- «Saldo a pagar»: lo liquidado que todavía no se le pagó (liquidaciones − pagos).
+- «Ver cuenta»: movimientos con saldo — liquidaciones LC-… (suman) y pagos PC-… (restan; los anulados aparecen tachados con «Anulado»).
+
+### Cómo liquidar y pagar comisiones (cada semana)
+
+1. «Liquidar cobros hasta»: elegí la fecha de corte (ej.: el último día de la semana).
+2. «Liquidar» en la fila del vendedor. Agrupa sus comisiones pendientes (incluidas las negativas) con cobro hasta esa fecha. Mensaje: «Liquidación LC-… por $ X: pasa al saldo a pagar del vendedor.» Error: «No hay comisiones pendientes hasta esa fecha.»
+3. «Pagar» en la fila (necesita también el permiso `treasury.move`): «Pagar desde» (caja = efectivo; banco o billetera = transferencia), «Importe» (propone todo el saldo; se puede pagar una parte), «Fecha», «Nota (opcional)» → «Registrar pago».
+4. Sale el dinero de esa cuenta como un **gasto** de la categoría «Comisiones de vendedores» (se crea sola), centro de costo «Comercial», con referencia PC-…. Aparece en «Gastos» y en tesorería.
+- Errores: «El importe supera el saldo a pagar al vendedor», «El vendedor no tiene comisiones liquidadas pendientes de pago. Liquidá primero lo cobrado.», saldo insuficiente en la caja, o «Elegí el centro de costo donde imputar el pago» si no existe el centro «Comercial».
+- Para **anular un pago**: «Gastos» → buscá el gasto (concepto «Comisiones de …», referencia PC-…) → «Anular» con motivo. El dinero vuelve a la cuenta y el saldo a pagar del vendedor sube de nuevo.
+- La tabla «Detalle por cobro» (filtro «Solo pendientes de liquidar») muestra: Cobro, Vendedor, Factura, Base cobrada (sin IVA), %, Comisión, Liquidación («Pendiente» o número LC).
+
+### Mis comisiones (vendedor)
+
+Tarjetas «Cobrado sin liquidar», «Liquidado a cobrar» y «Total cobrado»; tabla «Liquidaciones y pagos» y el detalle de cada cobro.
 
 ---
 

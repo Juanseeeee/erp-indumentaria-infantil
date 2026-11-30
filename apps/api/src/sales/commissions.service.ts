@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AccountAllocation, AccountEntry } from '@prisma/client';
+import { AccountAllocation, AccountEntry, Prisma } from '@prisma/client';
 import { DomainError, ErrorCodes, dec, roundMoney } from '@erp/domain-core';
 import { CommissionBase, commissionOnCollection, docKind } from '@erp/domain-sales';
 import type { Tx } from '../prisma/prisma.service';
@@ -7,11 +7,31 @@ import type { RequestContext } from '../common/context';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, NumberingService, readSetting } from '../common/common.service';
 import { businessDate } from '../common/dates';
+import { ExpensesService } from '../treasury/expenses.service';
+import type { CommissionPayInput } from '@erp/contracts';
+
+/** Categoría de gastos donde quedan los pagos de comisiones (se crea sola la primera vez). */
+export const COMMISSION_EXPENSE_CATEGORY = 'Comisiones de vendedores';
+
+export interface SellerAccount {
+  sellerUserId: string;
+  name: string;
+  /** Devengado (cobrado) y todavía sin liquidar. */
+  pending: string;
+  /** Liquidado − pagado: lo que se le debe al vendedor. */
+  due: string;
+  settled: string;
+  paid: string;
+}
 
 /**
  * Comisiones de vendedores. Regla confirmada por el cliente (29/10/2026): se calculan sobre lo cobrado.
  * Se devengan al imputar un cobro a una factura; una reversa de la imputación genera la comisión negativa.
  * Base configurable (`sales.commissionBase`: NET sin IVA, o TOTAL) hasta que el cliente lo defina.
+ *
+ * Cuenta corriente del vendedor (confirmado 30/11/2026: la comisión ES su sueldo, se liquida por semana
+ * y se paga en efectivo o por transferencia): cada liquidación suma a su saldo a pagar y cada pago
+ * (un gasto de la categoría «Comisiones de vendedores» desde caja o banco) lo descuenta.
  */
 @Injectable()
 export class CommissionsService {
@@ -19,6 +39,7 @@ export class CommissionsService {
     private readonly uow: UnitOfWork,
     private readonly audit: AuditService,
     private readonly numbering: NumberingService,
+    private readonly expenses: ExpensesService,
   ) {}
 
   /** Llamado por AllocationsService dentro de la misma transacción. */
@@ -112,14 +133,9 @@ export class CommissionsService {
         tx.commissionSettlement.findMany({ where: { id: { in: rows.map((r) => r.settlementId).filter((x): x is string => !!x) } }, select: { id: true, number: true } }),
       ]);
       const parties = await tx.party.findMany({ where: { id: { in: docs.map((d) => d.partyId) } }, select: { id: true, legalName: true } });
-      const summary = new Map<string, { sellerUserId: string; name: string; pending: string }>();
-      for (const r of rows.filter((x) => !x.settlementId)) {
-        const cur = summary.get(r.sellerUserId) ?? { sellerUserId: r.sellerUserId, name: users.find((u) => u.id === r.sellerUserId)?.name ?? '', pending: '0' };
-        cur.pending = roundMoney(dec(cur.pending).plus(r.amount.toString())).toString();
-        summary.set(r.sellerUserId, cur);
-      }
+      const summary = await this.accounts(tx, q.sellerUserId);
       return {
-        summary: [...summary.values()],
+        summary,
         rows: rows.map((r) => {
           const d = docs.find((x) => x.id === r.documentId);
           return {
@@ -136,7 +152,7 @@ export class CommissionsService {
     });
   }
 
-  /** Liquida lo devengado hasta la fecha (incluidas las reversas). El pago se registra en sueldos, fuera del sistema. */
+  /** Liquida lo devengado hasta la fecha (incluidas las reversas): pasa a ser saldo a pagar al vendedor. */
   settle(ctx: RequestContext, input: { sellerUserId: string; periodTo: Date; notes: string | null }) {
     return this.uow.run(
       ctx,
@@ -152,6 +168,122 @@ export class CommissionsService {
         await tx.salesCommission.updateMany({ where: { id: { in: pending.map((p) => p.id) } }, data: { settlementId: s.id } });
         await this.audit.log(tx, ctx, { entity: 'commission_settlement', entityId: s.id, action: 'create', diff: { number, total: total.toString(), count: pending.length } });
         return { ...s, total: s.total.toString(), count: pending.length };
+      },
+      { idempotent: true },
+    );
+  }
+
+  /** Saldos por vendedor: pendiente de liquidar, liquidado, pagado y saldo a pagar. */
+  private async accounts(tx: Tx, sellerUserId?: string): Promise<SellerAccount[]> {
+    const rows = await tx.$queryRaw<{ seller_user_id: string; pending: Prisma.Decimal; settled: Prisma.Decimal; paid: Prisma.Decimal }[]>`
+      WITH s AS (
+        SELECT seller_user_id FROM sales_commissions UNION SELECT seller_user_id FROM commission_settlements
+        UNION SELECT seller_user_id FROM commission_payments
+      )
+      SELECT s.seller_user_id,
+        COALESCE((SELECT SUM(amount) FROM sales_commissions c WHERE c.seller_user_id = s.seller_user_id AND c.settlement_id IS NULL), 0) AS pending,
+        COALESCE((SELECT SUM(total) FROM commission_settlements l WHERE l.seller_user_id = s.seller_user_id), 0) AS settled,
+        COALESCE((SELECT SUM(p.amount) FROM commission_payments p JOIN expenses e ON e.id = p.expense_id
+                  WHERE p.seller_user_id = s.seller_user_id AND e.status = 'POSTED'), 0) AS paid
+      FROM s`;
+    const filtered = rows.filter((r) => !sellerUserId || r.seller_user_id === sellerUserId);
+    const users = await tx.user.findMany({ where: { id: { in: filtered.map((r) => r.seller_user_id) } }, select: { id: true, name: true } });
+    return filtered
+      .map((r) => {
+        const settled = dec(r.settled.toString());
+        const paid = dec(r.paid.toString());
+        return {
+          sellerUserId: r.seller_user_id,
+          name: users.find((u) => u.id === r.seller_user_id)?.name ?? '',
+          pending: roundMoney(dec(r.pending.toString())).toString(),
+          settled: roundMoney(settled).toString(),
+          paid: roundMoney(paid).toString(),
+          due: roundMoney(settled.minus(paid)).toString(),
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Cuenta corriente de un vendedor: liquidaciones (suman) y pagos (restan), con saldo acumulado. */
+  statement(ctx: RequestContext, sellerUserId: string) {
+    return this.uow.run(ctx, async (tx) => {
+      const [settlements, payments, account] = await Promise.all([
+        tx.commissionSettlement.findMany({ where: { sellerUserId } }),
+        tx.commissionPayment.findMany({ where: { sellerUserId } }),
+        this.accounts(tx, sellerUserId),
+      ]);
+      const expenses = await tx.expense.findMany({
+        where: { id: { in: payments.map((p) => p.expenseId) } },
+        select: { id: true, number: true, status: true, cashAccount: { select: { name: true } } },
+      });
+      const fmt = (d: Date) => d.toISOString().slice(0, 10).split('-').reverse().join('/');
+      const movements = [
+        ...settlements.map((s) => ({
+          id: s.id, kind: 'SETTLEMENT' as const, date: s.periodTo, createdAt: s.createdAt, number: s.number,
+          description: `Liquidación de lo cobrado hasta el ${fmt(s.periodTo)}`,
+          amount: s.total.toString(), voided: false, expenseId: null as string | null,
+        })),
+        ...payments.map((p) => {
+          const e = expenses.find((x) => x.id === p.expenseId);
+          return {
+            id: p.id, kind: 'PAYMENT' as const, date: p.date, createdAt: p.createdAt, number: p.number,
+            description: `Pago${e ? ` desde ${e.cashAccount.name} (gasto ${e.number})` : ''}${p.notes ? ` · ${p.notes}` : ''}`,
+            amount: dec(p.amount.toString()).neg().toString(), voided: e?.status === 'VOIDED', expenseId: p.expenseId as string | null,
+          };
+        }),
+      ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      let balance = dec(0);
+      const rows = movements.map((m) => {
+        if (!m.voided) balance = balance.plus(m.amount);
+        return { ...m, balance: roundMoney(balance).toString() };
+      });
+      return { account: account[0] ?? null, movements: rows.reverse() };
+    });
+  }
+
+  /**
+   * Paga comisiones liquidadas al vendedor: sale el dinero de la caja/banco como un gasto
+   * («Comisiones de vendedores», centro de costo Comercial) y baja su saldo a pagar.
+   */
+  pay(ctx: RequestContext, input: CommissionPayInput) {
+    return this.uow.run(
+      ctx,
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'commission:' + input.sellerUserId}))`;
+        const [account] = await this.accounts(tx, input.sellerUserId);
+        const due = dec(account?.due ?? '0');
+        if (due.lte(0)) throw new DomainError(ErrorCodes.VALIDACION, 'El vendedor no tiene comisiones liquidadas pendientes de pago. Liquidá primero lo cobrado.');
+        if (dec(input.amount).gt(due)) throw new DomainError(ErrorCodes.VALIDACION, `El importe supera el saldo a pagar al vendedor ($ ${due.toFixed(2)}).`);
+
+        const category =
+          (await tx.category.findFirst({ where: { kind: 'EXPENSE', name: COMMISSION_EXPENSE_CATEGORY } })) ??
+          (await tx.category.create({ data: { companyId: ctx.companyId, kind: 'EXPENSE', name: COMMISSION_EXPENSE_CATEGORY } }));
+        if (!category.isActive) await tx.category.update({ where: { id: category.id }, data: { isActive: true } });
+        const costCenter = input.costCenterId
+          ? await tx.costCenter.findUnique({ where: { id: input.costCenterId } })
+          : ((await tx.costCenter.findFirst({ where: { code: 'COM', isActive: true } })) ??
+            (await tx.costCenter.findFirst({ where: { name: { equals: 'Comercial', mode: 'insensitive' }, isActive: true } })));
+        if (!costCenter) throw new DomainError(ErrorCodes.VALIDACION, 'Elegí el centro de costo donde imputar el pago (no hay uno «Comercial»).');
+
+        const number = `PC-${await this.numbering.next(tx, ctx.companyId, 'COMMISSION_PAYMENT', '', 6)}`;
+        const { expense } = await this.expenses.createInTx(tx, ctx, {
+          date: input.date ?? undefined,
+          categoryId: category.id,
+          costCenterId: costCenter.id,
+          cashAccountId: input.cashAccountId,
+          supplierId: null,
+          description: `Comisiones de ${account!.name}${input.notes ? ` · ${input.notes}` : ''}`,
+          documentReference: number,
+          amount: input.amount,
+        });
+        const payment = await tx.commissionPayment.create({
+          data: {
+            companyId: ctx.companyId, number, sellerUserId: input.sellerUserId, date: new Date(expense.date), amount: input.amount,
+            expenseId: expense.id, notes: input.notes ?? null, createdBy: ctx.userId,
+          },
+        });
+        await this.audit.log(tx, ctx, { entity: 'commission_payment', entityId: payment.id, action: 'create', diff: { number, amount: input.amount, expense: expense.number } });
+        return { ...payment, amount: payment.amount.toString(), expenseNumber: expense.number, due: roundMoney(due.minus(input.amount)).toString() };
       },
       { idempotent: true },
     );

@@ -73,7 +73,8 @@ test('vendedora: no factura y ve solo sus comisiones', async ({ page }) => {
   await expect(page.getByText(/modo simulado/)).toBeVisible();
   await page.goto('/ventas/comisiones');
   await expect(page.getByRole('heading', { name: 'Mis comisiones' })).toBeVisible();
-  await expect(page.getByText('Pendiente de liquidar')).toBeVisible();
+  await expect(page.getByText('Cobrado sin liquidar')).toBeVisible();
+  await expect(page.getByText('Liquidaciones y pagos')).toBeVisible();
   await shot(page, '25-mis-comisiones');
 });
 

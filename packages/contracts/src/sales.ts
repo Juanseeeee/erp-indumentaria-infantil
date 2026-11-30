@@ -224,3 +224,15 @@ export const AllocateSchema = z.object({
 export type AllocateInput = z.infer<typeof AllocateSchema>;
 
 export const CommissionSettleSchema = z.object({ sellerUserId: zUuid(), periodTo: z.union([z.string(), z.date()]).transform((v) => new Date(v)), notes: optionalText(500) });
+
+/** Pago de comisiones al vendedor (su sueldo) desde una caja, banco o billetera. */
+export const CommissionPaySchema = z.object({
+  sellerUserId: zUuid(),
+  cashAccountId: zUuid(),
+  amount: zMoney().refine((v) => Number(v) > 0, 'El importe debe ser mayor a cero'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  /** Si no se indica, centro de costo «Comercial». */
+  costCenterId: zUuid().optional().nullable(),
+  notes: optionalText(300),
+});
+export type CommissionPayInput = z.infer<typeof CommissionPaySchema>;

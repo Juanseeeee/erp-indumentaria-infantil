@@ -248,6 +248,40 @@ describe('Flujo B: pedido → reserva → remitos → factura → cobros → not
     await admin.post('/sales/commissions/settle', { sellerUserId: ids.seller, periodTo: '2099-12-31' }).expect(422);
   });
 
+  it('pago de comisiones: sale de la caja como gasto y baja el saldo a pagar del vendedor', async () => {
+    const caja = (await admin.post('/treasury/accounts', { name: 'Caja comisiones', type: 'CASH_BOX' }).expect(201)).body.id;
+    const pay = (amount: string) => admin.post('/sales/commissions/pay', { sellerUserId: ids.seller, cashAccountId: caja, amount });
+    // Sin centro de costo «Comercial» hay que elegirlo.
+    expect((await pay('1000').expect(422)).body.message).toMatch(/centro de costo/);
+    await admin.post('/settings/cost-centers', { code: 'COM', name: 'Comercial' }).expect(201);
+    expect((await pay('3000').expect(422)).body.message).toMatch(/supera el saldo/);
+    await sales.post('/sales/commissions/pay', { sellerUserId: ids.seller, cashAccountId: caja, amount: '100' }).expect(403);
+    await pay('2000').expect(422); // caja sin fondos
+    await admin.post(`/treasury/accounts/${caja}/movements`, { direction: 'IN', amount: '50000', concept: 'Fondo de caja' }).expect(201);
+
+    const p1 = (await pay('2000').expect(201)).body;
+    expect(p1.due).toBe('679');
+    const expense = await owner.expense.findUniqueOrThrow({ where: { id: p1.expenseId }, include: { category: true, costCenter: true } });
+    expect(expense.category.name).toBe('Comisiones de vendedores');
+    expect(expense.costCenter.code).toBe('COM');
+    const mov = await owner.treasuryMovement.findFirstOrThrow({ where: { sourceDocId: p1.expenseId } });
+    expect(mov.direction).toBe('OUT');
+
+    // Anular el gasto devuelve el dinero y el pago deja de contar.
+    await admin.post(`/treasury/expenses/${p1.expenseId}/void`, { reason: 'Importe equivocado' }).expect(201);
+    let acc = (await admin.get(`/sales/commissions/account/${ids.seller}`).expect(200)).body;
+    expect(acc.account.due).toBe('2679');
+    expect(acc.movements[0].voided).toBe(true);
+
+    await pay('2679').expect(201);
+    acc = (await admin.get(`/sales/commissions/account/${ids.seller}`).expect(200)).body;
+    expect(acc.account).toMatchObject({ settled: '2679', paid: '2679', due: '0' });
+    expect(acc.movements[0].balance).toBe('0');
+    await pay('1').expect(422);
+    // El vendedor ve su cuenta.
+    expect((await sales.get('/sales/commissions/mine/account').expect(200)).body.account.paid).toBe('2679');
+  });
+
   it('anular un recibo revierte sus imputaciones', async () => {
     const r = (await admin.post('/sales/receipts', { customerId: ids.customer, payments: [{ method: 'CASH', amount: '100000' }], allocations: [{ entryId: (await entryOf(invoiceId)).id, amount: '85063' }] }).expect(201)).body;
     expect(r.unapplied).toBe('14937');

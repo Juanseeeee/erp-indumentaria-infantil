@@ -1867,6 +1867,25 @@ model CommissionSettlement {
   @@map("commission_settlements")
 }
 
+/// Pago de comisiones al vendedor (su sueldo). Sale de caja/banco como un gasto; anular el gasto lo anula.
+/// Saldo a pagar del vendedor = liquidaciones − pagos vigentes.
+model CommissionPayment {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  number       String
+  sellerUserId String   @map("seller_user_id") @db.Uuid
+  date         DateTime @db.Date
+  amount       Decimal  @db.Decimal(18, 2)
+  expenseId    String   @unique @map("expense_id") @db.Uuid
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  createdBy    String   @map("created_by") @db.Uuid
+
+  @@unique([companyId, number])
+  @@index([companyId, sellerUserId])
+  @@map("commission_payments")
+}
+
 /// Extracto bancario importado (CSV). Sus líneas se concilian contra los movimientos de tesorería.
 model BankStatement {
   id            String              @id @default(uuid()) @db.Uuid
