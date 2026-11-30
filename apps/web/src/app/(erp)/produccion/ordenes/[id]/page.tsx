@@ -9,7 +9,7 @@ import { api, ApiError } from '@/lib/api';
 import { cn, fmtDate, fmtDateTime, fmtMoney, fmtQty, isZero, PRIORITY, PROD_STATUS } from '@/lib/format';
 import { useCan, useMasterData } from '@/lib/session';
 import { VariantGrid, type GridCell } from '@/components/variant-grid';
-import { Badge, Button, Card, ConfirmPanel, ErrorBox, Field, Input, PageHeader, Select, Spinner, Tabs } from '@/components/ui';
+import { Badge, Button, Card, ConfirmPanel, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Tabs } from '@/components/ui';
 
 interface Requirement {
   id: string;
@@ -352,35 +352,52 @@ function MaterialsTab({ o, active, onDone }: { o: Detail; active: boolean; onDon
   );
 }
 
+/**
+ * Etapas: cada etapa recibe lo que salió OK de la anterior (la primera, lo planificado). «Informar» abre una
+ * ventana precargada con lo que falta informar de esa etapa; si hubo fallas se cargan ahí y la etapa siguiente
+ * arranca con las OK.
+ */
 function StagesTab({ o, active, reasons, onDone }: { o: Detail; active: boolean; reasons: { id: string; name: string }[]; onDone: () => void }) {
   const can = useCan();
-  const [stageId, setStageId] = useState('');
-  const [good, setGood] = useState('');
-  const [defect, setDefect] = useState('');
-  const [reason, setReason] = useState('');
-  const [finish, setFinish] = useState(false);
-  const report = useAction(`/production/orders/${o.id}/report`, () => { setGood(''); setDefect(''); setFinish(false); onDone(); }, 'Avance informado.');
-  const open = o.stages.filter((s) => s.status === 'PENDING' || s.status === 'IN_PROGRESS');
+  const [editing, setEditing] = useState<string | null>(null);
+  const planned = o.lines.reduce((a, l) => a + Number(l.plannedQty), 0);
+  const incoming = (i: number) => (i === 0 ? planned : Number(o.stages[i - 1]!.completedQty));
+  const firstOpen = o.stages.findIndex((s) => s.status === 'PENDING' || s.status === 'IN_PROGRESS');
+  const canReport = active && can('production.report');
+  const idx = o.stages.findIndex((s) => s.stageId === editing);
   return (
     <div className="flex flex-col gap-4">
       <Card tour="op-etapas-recorrido">
         <ol>
           {o.stages.map((s, i) => {
             const [l, tone] = STAGE_STATUS[s.status] ?? [s.status, 'neutral'];
+            const open = s.status === 'PENDING' || s.status === 'IN_PROGRESS';
+            const informed = Number(s.completedQty) + Number(s.defectQty);
             return (
-              <li key={s.id} className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 text-sm last:border-0">
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 text-sm last:border-0">
                 <span className="flex items-center gap-3">
                   <span className="flex size-6 items-center justify-center rounded-full bg-surface-2 text-xs">{i + 1}</span>
                   <span>
                     {s.stage?.name}
-                    {s.workshop && <span className="block text-xs text-muted">Taller: {s.workshop.legalName}</span>}
+                    <span className="block text-xs text-muted">
+                      {i === 0 ? `Planificadas ${planned}` : `Llegan ${incoming(i)} OK de ${o.stages[i - 1]!.stage?.name}`}
+                      {s.workshop && ` · Taller: ${s.workshop.legalName}`}
+                    </span>
                   </span>
                 </span>
                 <span className="flex items-center gap-3">
-                  <span className="num text-xs text-muted">
-                    {fmtQty(s.completedQty)} ok{!isZero(s.defectQty) && ` · ${fmtQty(s.defectQty)} con falla`}
-                  </span>
+                  {informed > 0 && (
+                    <span className="num text-xs">
+                      <span className="text-success">{fmtQty(s.completedQty)} OK</span>
+                      {!isZero(s.defectQty) && <span className="text-danger"> · {fmtQty(s.defectQty)} con falla</span>}
+                    </span>
+                  )}
                   <Badge tone={tone}>{l}</Badge>
+                  {canReport && open && (
+                    <Button data-tour="op-etapas-boton" size="sm" variant={i === firstOpen ? 'primary' : 'secondary'} onClick={() => setEditing(s.stageId)}>
+                      {s.status === 'PENDING' && i === firstOpen ? 'Terminar etapa' : 'Informar'}
+                    </Button>
+                  )}
                 </span>
               </li>
             );
@@ -388,36 +405,121 @@ function StagesTab({ o, active, reasons, onDone }: { o: Detail; active: boolean;
         </ol>
         {!o.stages.length && <p className="p-6 text-center text-sm text-muted">El recorrido se define al liberar la orden.</p>}
       </Card>
-      {active && can('production.report') && open.length > 0 && (
-        <Card className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-5" tour="op-etapas-informe">
-          <Field tour="op-etapas-etapa" label="Etapa" htmlFor="st">
-            <Select id="st" value={stageId} onChange={(e) => setStageId(e.target.value)}>
-              <option value="">Elegí…</option>
-              {open.map((s) => <option key={s.stageId} value={s.stageId}>{s.stage?.name}</option>)}
-            </Select>
+      {canReport && firstOpen >= 0 && (
+        <p className="text-xs text-muted">
+          Tocá «Terminar etapa» cuando una etapa se completa: se precarga con lo que llegó de la anterior. Si hubo fallas, cargalas ahí y la etapa siguiente arranca con las prendas OK.
+        </p>
+      )}
+      {editing && idx >= 0 && (
+        <StageReportModal
+          o={o}
+          stage={o.stages[idx]!}
+          incoming={incoming(idx)}
+          previousName={idx === 0 ? null : (o.stages[idx - 1]!.stage?.name ?? null)}
+          previousOpen={idx > 0 && o.stages[idx - 1]!.status !== 'DONE' && o.stages[idx - 1]!.status !== 'SKIPPED'}
+          reasons={reasons}
+          onClose={() => setEditing(null)}
+          onDone={() => {
+            setEditing(null);
+            onDone();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function StageReportModal({
+  o,
+  stage,
+  incoming,
+  previousName,
+  previousOpen,
+  reasons,
+  onClose,
+  onDone,
+}: {
+  o: Detail;
+  stage: Detail['stages'][number];
+  incoming: number;
+  previousName: string | null;
+  previousOpen: boolean;
+  reasons: { id: string; name: string }[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const informed = Number(stage.completedQty) + Number(stage.defectQty);
+  const remaining = Math.max(0, incoming - informed);
+  const [good, setGood] = useState(String(remaining));
+  const [defect, setDefect] = useState('');
+  const [reason, setReason] = useState('');
+  const [finish, setFinish] = useState(true);
+  const report = useAction(`/production/orders/${o.id}/report`, onDone, finish ? `${stage.stage?.name ?? 'Etapa'} terminada.` : 'Avance informado.');
+  const g = Number(good) || 0;
+  const d = Number(defect) || 0;
+  const sum = g + d;
+  return (
+    <Modal open title={`${stage.stage?.name ?? 'Etapa'}: informar prendas`} onClose={onClose} tour="op-etapas-informe">
+      <div className="flex flex-col gap-3 text-sm">
+        <p className="rounded-md bg-surface-2 px-3 py-2">
+          {previousName ? (
+            <>Llegaron <strong>{incoming}</strong> prendas OK de «{previousName}»{previousOpen && ' (esa etapa todavía no terminó)'}.</>
+          ) : (
+            <>Prendas planificadas: <strong>{incoming}</strong>.</>
+          )}
+          {informed > 0 && <> Ya se informaron {fmtQty(stage.completedQty)} OK{!isZero(stage.defectQty) && ` y ${fmtQty(stage.defectQty)} con falla`} en esta etapa.</>}
+        </p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field tour="op-etapas-ok" label="Prendas OK" htmlFor="good">
+            <Input id="good" inputMode="numeric" autoFocus value={good} onChange={(e) => setGood(e.target.value.replace(/\D/g, ''))} />
           </Field>
-          <Field tour="op-etapas-ok" label="Prendas OK" htmlFor="good"><Input id="good" inputMode="numeric" value={good} onChange={(e) => setGood(e.target.value.replace(/\D/g, ''))} /></Field>
-          <Field tour="op-etapas-falla" label="Con falla" htmlFor="defect"><Input id="defect" inputMode="numeric" value={defect} onChange={(e) => setDefect(e.target.value.replace(/\D/g, ''))} /></Field>
-          <Field tour="op-etapas-motivo" label="Motivo de falla" htmlFor="reason">
-            <Select id="reason" value={reason} onChange={(e) => setReason(e.target.value)} disabled={!defect}>
-              <option value="">—</option>
+          <Field tour="op-etapas-falla" label="Con falla" htmlFor="defect">
+            <Input
+              id="defect"
+              inputMode="numeric"
+              placeholder="0"
+              value={defect}
+              onChange={(e) => {
+                const v = e.target.value.replace(/\D/g, '');
+                // Lo que se marca con falla se descuenta de las OK precargadas.
+                const delta = (Number(v) || 0) - d;
+                setDefect(v);
+                setGood((x) => String(Math.max(0, (Number(x) || 0) - delta)));
+              }}
+            />
+          </Field>
+        </div>
+        {d > 0 && (
+          <Field tour="op-etapas-motivo" label="Motivo de la falla" htmlFor="reason">
+            <Select id="reason" value={reason} onChange={(e) => setReason(e.target.value)}>
+              <option value="">Elegí…</option>
               {reasons.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </Select>
           </Field>
-          <div className="flex flex-col justify-end gap-2">
-            <label data-tour="op-etapas-terminada" className="flex items-center gap-2 text-sm"><input type="checkbox" checked={finish} onChange={(e) => setFinish(e.target.checked)} /> Etapa terminada</label>
-            <Button
-              data-tour="op-etapas-informar"
-              disabled={!stageId || (!good && !defect && !finish)}
-              loading={report.isPending}
-              onClick={() => report.mutate({ stageId, qtyGood: good || '0', qtyDefect: defect || '0', defectReasonId: reason || null, finishStage: finish })}
-            >
-              Informar
-            </Button>
-          </div>
-        </Card>
-      )}
-    </div>
+        )}
+        <p className={cn('num text-xs', sum > remaining ? 'text-warning' : 'text-muted')}>
+          {g} OK + {d} con falla = {sum} de {remaining} por informar.
+          {sum > remaining && ' Es más de lo que llegó de la etapa anterior: revisá las cantidades.'}
+          {sum < remaining && ` Quedan ${remaining - sum} sin informar.`}
+          {d > 0 && ' La etapa siguiente arranca con las OK.'}
+        </p>
+        <label data-tour="op-etapas-terminada" className="flex items-center gap-2">
+          <input type="checkbox" checked={finish} onChange={(e) => setFinish(e.target.checked)} /> Terminar la etapa
+          {!finish && <span className="text-xs text-muted">(queda en curso para informar el resto después)</span>}
+        </label>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>Cancelar</Button>
+          <Button
+            data-tour="op-etapas-informar"
+            disabled={(!sum && !finish) || (d > 0 && !reason && reasons.length > 0)}
+            loading={report.isPending}
+            onClick={() => report.mutate({ stageId: stage.stageId, qtyGood: String(g), qtyDefect: String(d), defectReasonId: d > 0 ? reason || null : null, finishStage: finish })}
+          >
+            {finish ? 'Terminar etapa' : 'Informar avance'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -587,7 +689,34 @@ function OutputsTab({ o, active, reasons, onDone }: { o: Detail; active: boolean
     return Number(l.plannedQty) - Number(l.goodQty) - Number(l.secondQty) - Number(l.scrapQty);
   };
   const set = (vid: string, k: 'approved' | 'second' | 'scrap' | 'reason', v: string) =>
-    setRows((r) => ({ ...r, [vid]: { ...(r[vid] ?? { approved: '', second: '', scrap: '', reason: '' }), [k]: k === 'reason' ? v : v.replace(/\D/g, '') } }));
+    setRows((r) => {
+      const cur = r[vid] ?? { approved: '', second: '', scrap: '', reason: '' };
+      if (k === 'reason') return { ...r, [vid]: { ...cur, reason: v } };
+      const val = v.replace(/\D/g, '');
+      // Lo que pasa a segunda o descarte se descuenta de las aprobadas precargadas.
+      const delta = k === 'approved' ? 0 : (Number(val) || 0) - (Number(cur[k]) || 0);
+      return { ...r, [vid]: { ...cur, [k]: val, ...(delta ? { approved: String(Math.max(0, (Number(cur.approved) || 0) - delta)) } : {}) } };
+    });
+  // Precarga: lo pendiente de cada variante como aprobado; el usuario pasa a segunda o descarte las que fallaron.
+  const prefill = (dId: string) => {
+    const pend = (vid: string) => {
+      if (dId) {
+        const l = o.dispatches.find((d) => d.id === dId)?.lines.find((x) => x.kind === 'GARMENT' && x.itemId === vid);
+        return l ? Number(l.qty) - Number(l.receivedQty) : 0;
+      }
+      const l = o.lines.find((x) => x.variantItemId === vid)!;
+      return Number(l.plannedQty) - Number(l.goodQty) - Number(l.secondQty) - Number(l.scrapQty);
+    };
+    setRows(Object.fromEntries(o.lines.filter((l) => pend(l.variantItemId) > 0).map((l) => [l.variantItemId, { approved: String(pend(l.variantItemId)), second: '', scrap: '', reason: '' }])));
+  };
+  // Lo que dicen las etapas: la última etapa informada da las prendas OK; las fallas se suman de todas.
+  const reported = o.stages.filter((st) => Number(st.completedQty) + Number(st.defectQty) > 0);
+  const lastStage = reported[reported.length - 1];
+  const stageDefects = o.stages.reduce((a, st) => a + Number(st.defectQty), 0);
+  const alreadyIn = o.outputs.reduce((a, out) => a + out.lines.reduce((b, l) => b + Number(l.approvedQty) + Number(l.secondQty), 0), 0);
+  const okFromStages = lastStage ? Math.max(0, Number(lastStage.completedQty) - alreadyIn) : null;
+  const sumOf = (k: 'approved' | 'second' | 'scrap') => Object.values(rows).reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const totals = { approved: sumOf('approved'), second: sumOf('second'), scrap: sumOf('scrap') };
   const lines = Object.entries(rows)
     .filter(([, r]) => Number(r.approved) + Number(r.second) + Number(r.scrap) > 0)
     .map(([variantItemId, r]) => ({ variantItemId, approvedQty: r.approved || '0', secondQty: r.second || '0', scrapQty: r.scrap || '0', defectReasonId: r.reason || null }));
@@ -608,16 +737,27 @@ function OutputsTab({ o, active, reasons, onDone }: { o: Detail; active: boolean
         </Card>
       ))}
       {active && can('production.qc') && !creating && (
-        <div><Button data-tour="op-ingresos-nuevo" onClick={() => { setCreating(true); setRows({}); setDispatchId(openDispatches[0]?.id ?? ''); }}>Registrar ingreso con control de calidad</Button></div>
+        <div><Button data-tour="op-ingresos-nuevo" onClick={() => { const d0 = openDispatches[0]?.id ?? ''; setCreating(true); setDispatchId(d0); prefill(d0); }}>Registrar ingreso con control de calidad</Button></div>
       )}
       {creating && (
         <Card className="p-4">
           <Field tour="op-ingresos-origen" label="Origen" htmlFor="src" className="mb-3 max-w-md">
-            <Select id="src" value={dispatchId} onChange={(e) => { setDispatchId(e.target.value); setRows({}); }}>
+            <Select id="src" value={dispatchId} onChange={(e) => { setDispatchId(e.target.value); prefill(e.target.value); }}>
               <option value="">Producción interna</option>
               {openDispatches.map((d) => <option key={d.id} value={d.id}>Recepción de {d.workshop?.legalName} ({d.number})</option>)}
             </Select>
           </Field>
+          {okFromStages !== null && lastStage && (
+            <div data-tour="op-ingresos-aviso" className={cn('mb-3 rounded-md px-3 py-2 text-sm', totals.approved > okFromStages ? 'bg-warning-soft text-warning' : 'bg-surface-2')}>
+              Según las etapas, «{lastStage.stage?.name}» terminó con <strong>{okFromStages}</strong> prendas OK para ingresar
+              {stageDefects > 0 && <> y hubo <strong>{stageDefects}</strong> con falla en el recorrido</>}.
+              {totals.approved > okFromStages && (
+                <>
+                  {' '}Precargué {totals.approved} como aprobadas: pasá {totals.approved - okFromStages} a «Segunda» o «Descarte» en el talle y color donde están las fallas (revisalas antes de confirmar).
+                </>
+              )}
+            </div>
+          )}
           <div className="overflow-x-auto" data-tour="op-ingresos-tabla">
             <table className="w-full text-sm">
               <thead>
@@ -658,8 +798,11 @@ function OutputsTab({ o, active, reasons, onDone }: { o: Detail; active: boolean
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-xs text-muted">
-            Solo las aprobadas ingresan a producto terminado. {dispatchId ? 'Al confirmar se consume del depósito del taller el material que indica la ficha para estas prendas.' : ''}
+          <p className="num mt-2 text-sm">
+            Total: <strong>{totals.approved}</strong> aprobadas · {totals.second} segunda · {totals.scrap} descarte
+          </p>
+          <p className="mt-1 text-xs text-muted">
+            Precargado con lo pendiente de cada variante. Solo las aprobadas ingresan a producto terminado. {dispatchId ? 'Al confirmar se consume del depósito del taller el material que indica la ficha para estas prendas.' : ''}
           </p>
           <div className="mt-3 flex gap-2">
             <Button data-tour="op-ingresos-confirmar" disabled={!lines.length} loading={output.isPending} onClick={() => output.mutate({ dispatchId: dispatchId || null, lines })}>Confirmar ingreso</Button>

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
 import { z } from 'zod';
 import {
   PromotionUpsertSchema,
@@ -38,6 +38,7 @@ import { SalesInvoicesService } from './sales-invoices.service';
 import { ReceiptsService } from './receipts.service';
 import { CommissionsService } from './commissions.service';
 import { PromotionsService } from './promotions.service';
+import { SalesPdfService } from './sales-pdf.service';
 
 const Page = z.object({
   status: z.string().optional(),
@@ -61,6 +62,7 @@ export class SalesController {
     private readonly receipts: ReceiptsService,
     private readonly commissions: CommissionsService,
     private readonly promotions: PromotionsService,
+    private readonly pdf: SalesPdfService,
   ) {}
 
   // ─── Listas de precios ───
@@ -200,6 +202,14 @@ export class SalesController {
     return this.deliveries.detail(ctx, id);
   }
 
+  /** PDF para mandar al cliente (también el vendedor puede descargarlo). */
+  @Get('deliveries/:id/pdf')
+  @RequirePermissions('sales.view')
+  async deliveryPdf(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    const f = await this.pdf.delivery(ctx, id);
+    return new StreamableFile(f.buffer, { type: 'application/pdf', disposition: `attachment; filename="${f.fileName}"`, length: f.buffer.length });
+  }
+
   @Post('deliveries')
   @RequirePermissions('sales.deliver')
   createDelivery(@Ctx() ctx: RequestContext, @Body(new ZodPipe(DeliveryCreateSchema)) b: DeliveryCreateInput) {
@@ -223,6 +233,14 @@ export class SalesController {
   @RequirePermissions('sales.view')
   document(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.invoices.detail(ctx, id);
+  }
+
+  /** PDF de un comprobante autorizado (con CAE). */
+  @Get('documents/:id/pdf')
+  @RequirePermissions('sales.view')
+  async documentPdf(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    const f = await this.pdf.invoice(ctx, id);
+    return new StreamableFile(f.buffer, { type: 'application/pdf', disposition: `attachment; filename="${f.fileName}"`, length: f.buffer.length });
   }
 
   @Post('invoices')
@@ -260,6 +278,13 @@ export class SalesController {
   @RequirePermissions('accounts.receivable.view')
   receipt(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.receipts.detail(ctx, id);
+  }
+
+  @Get('receipts/:id/pdf')
+  @RequirePermissions('accounts.receivable.view')
+  async receiptPdf(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    const f = await this.pdf.receipt(ctx, id);
+    return new StreamableFile(f.buffer, { type: 'application/pdf', disposition: `attachment; filename="${f.fileName}"`, length: f.buffer.length });
   }
 
   @Post('receipts')

@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { ENTRY_TYPES, FD_STATUS, fmtDate, fmtFiscal, fmtMoney, fmtQty, isZero, TAX_CONDITION_LABELS } from '@/lib/format';
 import { Can, VAT_RATES, useMasterData, useVat } from '@/lib/session';
 import { DocHeader, PrintButton } from '@/components/doc-print';
+import { PdfActions } from '@/components/pdf-actions';
 import { Badge, Button, Card, ErrorBox, Field, Input, Select, Spinner } from '@/components/ui';
 
 interface Doc {
@@ -107,6 +108,7 @@ export default function SalesDocumentPage({ params }: { params: Promise<{ id: st
           {isInvoice && d.status === 'POSTED' && d.openAmount && !isZero(d.openAmount) && (
             <Can perm="receivables.collect"><Button data-tour="comprobante-detalle-cobrar" variant="secondary" onClick={() => (window.location.href = `/cobros/nuevo?cliente=${d.party?.id}`)}>Cobrar</Button></Can>
           )}
+          {d.status === 'POSTED' && <PdfActions size="md" path={`/sales/documents/${d.id}/pdf`} title={d.label} tour="comprobante-detalle-pdf" />}
           <PrintButton />
         </div>
       </div>

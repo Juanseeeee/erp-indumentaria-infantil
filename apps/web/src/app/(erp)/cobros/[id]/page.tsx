@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { fmtDate, fmtMoney, isZero, TAX_CONDITION_LABELS } from '@/lib/format';
 import { Can } from '@/lib/session';
 import { DocHeader, PrintButton } from '@/components/doc-print';
+import { PdfActions } from '@/components/pdf-actions';
 import { Badge, Button, Card, ConfirmPanel, ErrorBox, Spinner } from '@/components/ui';
 
 interface Receipt {
@@ -48,6 +49,7 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
         <div className="ml-auto flex gap-2" data-tour="cobro-detalle-acciones">
           {r.status === 'POSTED' && !isZero(r.unapplied) && <Link href={`/cuentas-a-cobrar/${r.customer?.id}`}><Button data-tour="cobro-detalle-imputar-saldo" variant="secondary">Imputar saldo</Button></Link>}
           {r.status === 'POSTED' && <Can perm="receivables.collect"><Button data-tour="cobro-detalle-anular" variant="secondary" onClick={() => setVoiding(true)}>Anular</Button></Can>}
+          {r.status === 'POSTED' && <PdfActions size="md" path={`/sales/receipts/${r.id}/pdf`} title={`Recibo ${r.number}`} tour="cobro-detalle-pdf" />}
           <PrintButton />
         </div>
       </div>

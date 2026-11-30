@@ -209,7 +209,7 @@ Campo «Motivo» y «Agregar». Se usan al informar prendas con falla y en el co
 2. «Modelo» (solo modelos activos).
 3. «Materiales desde» (depósito de donde salen los materiales), «Ingresa producto terminado a» (depósito del producto terminado), «Segunda selección a» (opcional; «Sin segunda selección»; debe ser distinto del de producto terminado). Solo se listan depósitos propios activos (no de talleres).
 4. «Inicio previsto», «Entrega comprometida», «Prioridad» (Alta / Normal / Baja), «Observaciones».
-5. Cargá las cantidades en la grilla talle × color (en gris se ve el stock disponible de cada variante; se puede pegar desde Excel).
+5. Cargá las cantidades en la grilla talle × color (en gris se ve el stock disponible de cada variante; se puede pegar desde Excel). Atajo: «Curva: prendas por talle y color» + «Aplicar a todos los talles» carga la misma cantidad en todas las celdas; después se corrige celda por celda («Vaciar» borra todo).
 6. «Crear orden (N prendas)». Queda en **Borrador**: «Orden creada en borrador. Revisala y liberala para reservar materiales.»
 - Errores: «Hay variantes que no pertenecen al modelo.», «La variante <SKU> está inactiva.», «La segunda selección debe ir a un depósito distinto del de producto terminado.», «Cargá al menos una cantidad».
 - Si no elegís segunda selección, después no vas a poder ingresar prendas de segunda en esa orden (la columna queda deshabilitada).
@@ -259,7 +259,13 @@ Columnas por material: «Requerido» (según ficha), «Reservado» (reserva pend
 
 ### Pestaña «Etapas» e informe de avance
 Lista el recorrido con estado de cada etapa: «Pendiente», «En curso», «Terminada», «Salteada», cantidades «ok» y «con falla», y el taller asignado si corresponde («Taller: …»).
-Formulario (permiso `production.report`, orden activa, con etapas abiertas): «Etapa», «Prendas OK», «Con falla», «Motivo de falla» (se habilita si hay fallas), casilla «Etapa terminada», botón «Informar». Aviso «Avance informado.»
+Cada etapa muestra cuántas prendas le llegan: la primera, las **planificadas**; cada una de las siguientes, las que salieron **OK** de la anterior (ej.: Corte termina con 130 OK y 10 con falla → a Confección le llegan 130).
+Con permiso `production.report` y la orden activa, cada etapa abierta tiene un botón: «Terminar etapa» (la primera abierta) o «Informar». Abre una ventana:
+1. Arriba dice cuántas prendas llegaron (o las planificadas) y lo ya informado en esa etapa.
+2. «Prendas OK» viene **precargado** con lo que falta informar de lo que llegó. Si todo salió bien, no se toca.
+3. «Con falla»: al cargar fallas se **descuentan solas** de las OK (llegan 140, cargás 10 con falla → 130 OK). Aparece «Motivo de la falla» (obligatorio si hay motivos configurados).
+4. Debajo, el control: «X OK + Y con falla = Z de N por informar» (avisa si es más de lo que llegó o si quedan sin informar).
+5. Casilla «Terminar la etapa» (viene marcada; desmarcala para un avance parcial) → botón «Terminar etapa» o «Informar avance». Avisos «<Etapa> terminada.» o «Avance informado.»
 - El avance es informativo: no mueve stock ni ingresa prendas. Las prendas entran al stock solo con el ingreso de calidad.
 
 ### Cómo informar avance desde «Mis tareas» (operarios)
@@ -290,7 +296,8 @@ Si quedan materiales de la orden en poder de talleres aparece «Materiales de es
 ### Cómo registrar el ingreso con control de calidad (interno o recibido del taller)
 1. Pestaña «Ingresos y calidad» → «Registrar ingreso con control de calidad» (permiso `production.qc`, orden activa).
 2. «Origen»: «Producción interna» o «Recepción de <taller> (ET-…)» (solo envíos abiertos; por defecto se preselecciona el primero abierto).
-3. Por variante con pendiente: «Aprobadas», «Segunda», «Descarte» y «Motivo». «Pendiente» = lo enviado y no recibido (si es de taller) o lo planificado no ingresado (si es interno).
+3. Por variante con pendiente: «Aprobadas», «Segunda», «Descarte» y «Motivo». «Pendiente» = lo enviado y no recibido (si es de taller) o lo planificado no ingresado (si es interno). **Viene precargado**: todo lo pendiente como «Aprobadas». Al cargar «Segunda» o «Descarte» en una variante, se descuenta solo de sus aprobadas. Debajo se ve el total «aprobadas · segunda · descarte».
+   - Si se informaron etapas, arriba aparece «Según las etapas, «<última etapa>» terminó con N prendas OK… y hubo M con falla». Si las aprobadas precargadas superan esas N, avisa cuántas pasar a «Segunda» o «Descarte»: hay que revisar en qué talle y color están las fallas (las etapas se informan por total, no por variante).
 4. «Confirmar ingreso». Aviso «Ingreso registrado: lo aprobado ya está en stock.» Número `IP-…`.
 - **Aprobadas** → entran al depósito de producto terminado. **Segunda** → al depósito de segunda selección (si la orden no tiene, la columna está deshabilitada: «La orden no tiene depósito para segunda selección.»). **Descarte** → solo se registra, no entra a stock.
 - Las prendas entran al stock valuadas al **costo estimado** de la prenda (materiales a costo promedio actual según ficha + tarifa del taller si corresponde).

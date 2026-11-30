@@ -100,6 +100,32 @@ export class PurchasingService {
 
   // ─── Órdenes de compra ───
 
+  /**
+   * Precio sugerido para una OC: el último pagado a ese proveedor; si no, el último de cualquier proveedor;
+   * si nunca se compró por OC, el último costo de ingreso del material. Es solo una sugerencia editable.
+   */
+  lastPrices(ctx: RequestContext, itemIds: string[], supplierId: string | null) {
+    return this.uow.run(ctx, async (tx) => {
+      if (!itemIds.length) return {};
+      const rows = await tx.$queryRaw<{ item_id: string; unit_price: Prisma.Decimal; supplier_id: string; date: Date; same: boolean }[]>`
+        SELECT DISTINCT ON (l.item_id) l.item_id, l.unit_price, o.supplier_id, o.date, (o.supplier_id = ${supplierId}::uuid) AS same
+        FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.order_id
+        WHERE l.item_id = ANY(${itemIds}::uuid[]) AND o.status <> 'CANCELLED'
+        ORDER BY l.item_id, (o.supplier_id = ${supplierId}::uuid) DESC NULLS LAST, o.date DESC, o.created_at DESC`;
+      const materials = await tx.material.findMany({ where: { itemId: { in: itemIds } }, select: { itemId: true, lastCost: true } });
+      const out: Record<string, { price: string; source: 'SUPPLIER' | 'OTHER_SUPPLIER' | 'LAST_COST'; date: Date | null }> = {};
+      for (const id of itemIds) {
+        const r = rows.find((x) => x.item_id === id);
+        if (r) out[id] = { price: r.unit_price.toString(), source: r.same ? 'SUPPLIER' : 'OTHER_SUPPLIER', date: r.date };
+        else {
+          const m = materials.find((x) => x.itemId === id);
+          if (m?.lastCost && !m.lastCost.isZero()) out[id] = { price: m.lastCost.toString(), source: 'LAST_COST', date: null };
+        }
+      }
+      return out;
+    });
+  }
+
   createOrder(ctx: RequestContext, input: PurchaseOrderCreateInput) {
     return this.uow.run(
       ctx,

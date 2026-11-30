@@ -29,6 +29,11 @@ const InvoiceDefaultsQuery = z.object({
 const ReceiptQuery = z.object({ supplierId: z.string().uuid().optional(), pendingInvoice: zQueryBool().default(false) });
 const Reason = z.object({ reason: z.string().trim().min(3, 'Indicá el motivo') });
 
+const LastPricesQuery = z.object({
+  itemIds: z.string().transform((v) => v.split(',').filter(Boolean)).pipe(z.array(z.string().uuid()).max(200)),
+  supplierId: z.string().uuid().optional(),
+});
+
 @Controller('purchasing')
 export class PurchasingController {
   constructor(private readonly purchasing: PurchasingService) {}
@@ -49,6 +54,13 @@ export class PurchasingController {
   @RequirePermissions('purchasing.order')
   cancelRequest(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.purchasing.cancelRequest(ctx, id);
+  }
+
+  /** Último precio de compra de cada artículo (de ese proveedor si lo hay) para precargar una OC. */
+  @Get('last-prices')
+  @RequirePermissions('purchasing.view')
+  lastPrices(@Ctx() ctx: RequestContext, @Query(new ZodPipe(LastPricesQuery)) q: z.infer<typeof LastPricesQuery>) {
+    return this.purchasing.lastPrices(ctx, q.itemIds, q.supplierId ?? null);
   }
 
   @Get('orders')

@@ -40,7 +40,7 @@ Roles de sistema de referencia: «Compras» puede ver, pedir, recibir y cargar c
 1. En la orden de producción, tocá «Pedir faltantes a Compras».
 2. Andá a Compras → Solicitudes (filtro «Abiertas»).
 3. Tildá las líneas a pedir. **Todas deben ser del mismo proveedor**: si mezclás proveedores el botón queda deshabilitado («Elegí líneas de un solo proveedor»).
-4. Tocá «Generar orden de compra (N)». Se abre «Nueva orden de compra» con las líneas y el proveedor precargados (la cantidad viene de la solicitud; el precio queda vacío y hay que completarlo).
+4. Tocá «Generar orden de compra (N)». Se abre «Nueva orden de compra» con las líneas y el proveedor precargados (la cantidad viene de la solicitud; el **precio se precarga con la última compra** de ese material a ese proveedor —si nunca se le compró, el último pagado a otro proveedor o el último costo de ingreso—, y se puede corregir con la cotización actual; si el material nunca se compró queda vacío y hay que cargarlo). El precio no sale de la solicitud porque la solicitud solo dice qué y cuánto hace falta: el precio lo define Compras al negociar con el proveedor.
 5. Completá «Recibir en», precios, y «Crear orden de compra». Las líneas de solicitud quedan vinculadas; cuando todas las líneas de una solicitud están en OC, la solicitud pasa a «Pedida».
 
 ---
@@ -130,7 +130,7 @@ Muestra proveedor, fecha, depósito, remito, link a la OC, y por línea «Materi
 ### Cómo cargar un comprobante de proveedor
 1. Compras → Comprobantes → «Cargar comprobante» (o «Cargar factura» desde una recepción).
 2. Elegí «Proveedor». Aparece «Recepciones pendientes de facturar» con un botón «+ RE-… (fecha)» por cada recepción con algo sin facturar.
-3. Tocá las recepciones que factura: se agregan sus líneas con la cantidad pendiente de facturar y el costo de la recepción como precio, IVA 21 % (editable).
+3. Tocá las recepciones que factura: se agregan sus líneas con la cantidad pendiente de facturar y el costo de la recepción como precio, IVA de la empresa (hoy 0 %; cambiarlo requiere permiso).
 4. Cabecera:
    - «Tipo»: por defecto FA.
    - «Punto de venta»: lista con los puntos de venta configurados (el primero es el predeterminado) y la opción «Otro…» para escribir uno distinto.

@@ -70,6 +70,18 @@ export async function download(path: string) {
   return name;
 }
 
+/** Trae un archivo de la API como File (para compartirlo desde el celular). */
+export async function fetchFile(path: string): Promise<File> {
+  const res = await fetch(`/api${path}`, { credentials: 'same-origin' });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.code ?? 'ERROR', data?.message ?? 'No se pudo generar el archivo.');
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'comprobante.pdf';
+  const blob = await res.blob();
+  return new File([blob], name, { type: blob.type || 'application/pdf' });
+}
+
 export function qs(params: Record<string, string | number | boolean | undefined | null>) {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v));

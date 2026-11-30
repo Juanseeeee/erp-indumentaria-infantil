@@ -46,6 +46,28 @@ function NewPurchaseOrder() {
     if (!supplierId && found[0]?.l.supplierId) setSupplierId(found[0].l.supplierId);
   }, [params, requests.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Precio sugerido: el último pagado (a este proveedor si hay; si no, a otro, o el último costo de ingreso).
+  // Solo completa los precios vacíos; siempre se puede corregir.
+  const [suggested, setSuggested] = useState<Record<string, { price: string; source: string }>>({});
+  const missing = lines.filter((l) => l.unitPrice === '' && !(l.itemId in suggested)).map((l) => l.itemId);
+  const missingKey = `${supplierId}|${missing.join(',')}`;
+  useEffect(() => {
+    if (!missing.length) return;
+    let alive = true;
+    api
+      .get<Record<string, { price: string; source: string }>>(`/purchasing/last-prices?itemIds=${missing.join(',')}${supplierId ? `&supplierId=${supplierId}` : ''}`)
+      .then((r) => {
+        if (!alive) return;
+        setSuggested((s) => ({ ...s, ...Object.fromEntries(missing.map((id) => [id, r[id] ?? { price: '', source: 'NONE' }])) }));
+        setLines((ls) => ls.map((l) => (l.unitPrice === '' && r[l.itemId] ? { ...l, unitPrice: String(Number(r[l.itemId]!.price)) } : l)));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [missingKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sources = new Set(lines.map((l) => suggested[l.itemId]?.source).filter(Boolean));
+
   const create = useMutation({
     mutationFn: () =>
       api.post<{ id: string; status: string; number: string }>(
@@ -84,7 +106,17 @@ function NewPurchaseOrder() {
         <Field label="Entrega esperada" htmlFor="exp" tour="oc-nueva-entrega"><Input id="exp" type="date" value={expectedAt} onChange={(e) => setExpectedAt(e.target.value)} /></Field>
         <Field label="Observaciones" htmlFor="notes" className="sm:col-span-3" tour="oc-nueva-observaciones"><Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       </Card>
-      <Card className="mb-4" tour="oc-nueva-lineas"><PurchaseLines lines={lines} setLines={setLines} /></Card>
+      <Card className="mb-4" tour="oc-nueva-lineas">
+        <PurchaseLines lines={lines} setLines={setLines} />
+        {sources.size > 0 && (
+          <p className="border-t border-border px-3 py-2 text-xs text-muted">
+            Precios precargados con la última compra{sources.has('SUPPLIER') ? ' a este proveedor' : ''}
+            {sources.has('OTHER_SUPPLIER') ? ' (si no se le compró antes, el último pagado a otro proveedor)' : ''}
+            {sources.has('LAST_COST') ? ' o el último costo de ingreso' : ''}. Revisalos con la cotización actual antes de crear la orden.
+            {sources.has('NONE') ? ' Los artículos que nunca se compraron quedan sin precio: cargalo a mano.' : ''}
+          </p>
+        )}
+      </Card>
       <div className="flex gap-2">
         <Button data-tour="oc-nueva-crear" disabled={!valid} loading={create.isPending} onClick={() => create.mutate()}>Crear orden de compra</Button>
         <Button variant="secondary" onClick={() => router.back()}>Cancelar</Button>

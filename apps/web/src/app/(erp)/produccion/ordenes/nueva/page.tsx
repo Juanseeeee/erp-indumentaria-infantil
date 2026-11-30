@@ -21,6 +21,8 @@ export default function NewProductionOrderPage() {
   const { data: md } = useMasterData();
   const [productId, setProductId] = useState('');
   const [qty, setQty] = useState<Record<string, string>>({});
+  /** Curva: misma cantidad en todas las celdas del modelo (después se ajusta celda por celda). */
+  const [curve, setCurve] = useState('');
   const [form, setForm] = useState({ materialsWarehouseId: '', outputWarehouseId: '', secondsWarehouseId: '', dueDate: '', plannedStart: '', priority: '2', notes: '' });
   const key = useRef(crypto.randomUUID());
   const products = useQuery({
@@ -102,7 +104,20 @@ export default function NewProductionOrderPage() {
         <Card className="mb-4 p-4" tour="op-nueva-cantidades">
           {matrix.data ? (
             <>
-              <p className="mb-2 text-sm text-muted">Cantidades a fabricar (en gris, el stock disponible de cada variante).</p>
+              <div className="mb-3 flex flex-wrap items-end gap-2" data-tour="op-nueva-curva">
+                <Field label="Curva: prendas por talle y color" htmlFor="curve">
+                  <Input id="curve" className="w-24" inputMode="numeric" value={curve} onChange={(e) => setCurve(e.target.value.replace(/\D/g, ''))} />
+                </Field>
+                <Button
+                  variant="secondary"
+                  disabled={!curve}
+                  onClick={() => setQty(Object.fromEntries(matrix.data!.cells.filter((c) => c.isActive).map((c) => [c.itemId, curve])))}
+                >
+                  Aplicar a todos los talles
+                </Button>
+                {total > 0 && <Button variant="ghost" onClick={() => setQty({})}>Vaciar</Button>}
+              </div>
+              <p className="mb-2 text-sm text-muted">Cantidades a fabricar (en gris, el stock disponible de cada variante). Podés cargar la curva y después corregir celda por celda.</p>
               <VariantGrid
                 sizes={matrix.data.sizes}
                 colors={matrix.data.colors}

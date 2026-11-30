@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { fmtDate, fmtFiscal, fmtQty, TAX_CONDITION_LABELS } from '@/lib/format';
 import { Can } from '@/lib/session';
 import { DocHeader, PrintButton } from '@/components/doc-print';
+import { PdfActions } from '@/components/pdf-actions';
 import { Badge, Card, ConfirmPanel, ErrorBox, LinkButton, Button, Spinner } from '@/components/ui';
 
 interface Delivery {
@@ -60,6 +61,7 @@ export default function DeliveryPage({ params }: { params: Promise<{ id: string 
               <Can perm="sales.deliver"><Button data-tour="remito-detalle-anular" variant="secondary" onClick={() => setVoiding(true)}>Anular</Button></Can>
             </>
           )}
+          {d.status !== 'VOIDED' && <PdfActions size="md" path={`/sales/deliveries/${d.id}/pdf`} title={`Remito ${d.number}`} tour="remito-detalle-pdf" />}
           <PrintButton />
         </div>
       </div>

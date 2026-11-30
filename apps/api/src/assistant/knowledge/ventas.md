@@ -126,7 +126,7 @@ Se asigna solo: el vendedor del cliente; si el cliente no tiene, y quien carga e
 ## Remitos
 
 - Lista: `/ventas/remitos` · Permiso `sales.view`. Filtro: «Pendientes de facturar» (por defecto) o «Todos». Columnas: Remito, Cliente, Pedido, Fecha, Prendas, A facturar, Estado («Sin facturar», «Anulado» o el número de factura).
-- Detalle: `/ventas/remitos/<id>`. Botones: «Facturar» (`sales.invoice`), «Anular» (`sales.deliver`) — ambos solo si el remito está emitido y sin facturar —, e «Imprimir». El impreso dice «Documento no válido como factura» y tiene lugar para firma y fecha de recepción.
+- Detalle: `/ventas/remitos/<id>`. Botones: «Facturar» (`sales.invoice`), «Anular» (`sales.deliver`) — ambos solo si el remito está emitido y sin facturar —, «PDF» (descarga el remito en PDF; en el celular también «Compartir» para mandarlo por WhatsApp o mail) e «Imprimir». El impreso dice «Documento no válido como factura» y tiene lugar para firma y fecha de recepción.
 - Numeración automática: `R-00000001`. Los remitos siempre salen de un pedido; no hay remitos sueltos.
 
 ### Cómo preparar y emitir un remito
@@ -154,6 +154,12 @@ Errores frecuentes:
 - Solo se anulan remitos sin facturar. Error: «El remito ya está facturado: la devolución se hace con una nota de crédito.» / «El remito ya está anulado.»
 
 ---
+
+## Comprobantes para mandar al cliente (vendedor)
+
+- El **vendedor no emite remitos, facturas ni cobros** (eso lo hacen Depósito, Administración o Dirección), pero **sí puede descargarlos en PDF** para mandárselos al cliente: remito (`sales.view`), factura con CAE (`sales.view`) y recibo (`accounts.receivable.view`; el rol Ventas lo tiene).
+- Desde el **detalle del pedido**, cuadro «Comprobantes»: «Remitos» (estado Facturado / Sin facturar), «Facturas» (Debe $ X / Cobrada / Esperando CAE) y «Cobros» (recibos imputados a esas facturas). Cada uno con «PDF» y, en el celular, «Compartir» (abre WhatsApp, mail, etc. con el PDF).
+- La factura se puede descargar recién cuando tiene CAE: «El comprobante todavía no está autorizado (sin CAE): se puede descargar cuando Administración lo emita.». Remitos y recibos anulados no se descargan.
 
 ## Comprobantes de venta
 
@@ -203,7 +209,7 @@ Abrí el comprobante → «Reintentar autorización» (`sales.invoice`). Es segu
 
 ### Detalle del comprobante
 
-`/ventas/comprobantes/<id>`. Muestra el comprobante imprimible (CAE y vencimiento del CAE), remitos asociados, «Sobre <factura>» en notas, y abajo «Notas asociadas» e «Imputaciones» (cobros y notas aplicadas). Badges: estado y «Pendiente $ X» o «Cancelada». Botones (solo facturas autorizadas): «Nota de crédito», «Nota de débito», «Cobrar» (si tiene saldo pendiente; requiere `receivables.collect`, abre el nuevo cobro con el cliente elegido), «Imprimir».
+`/ventas/comprobantes/<id>`. Muestra el comprobante imprimible (CAE y vencimiento del CAE), remitos asociados, «Sobre <factura>» en notas, y abajo «Notas asociadas» e «Imputaciones» (cobros y notas aplicadas). Badges: estado y «Pendiente $ X» o «Cancelada». Botones (solo facturas autorizadas): «Nota de crédito», «Nota de débito», «Cobrar» (si tiene saldo pendiente; requiere `receivables.collect`, abre el nuevo cobro con el cliente elegido), «PDF» / «Compartir» (solo con CAE) e «Imprimir».
 
 ### Cómo hacer una nota de crédito (devolución, anulación parcial o bonificación)
 
@@ -267,7 +273,7 @@ Errores:
 
 ### Detalle del recibo y anulación
 
-`/cobros/<id>`: recibo imprimible con medios (banco, número, fecha de pago, estado del cheque y cuenta donde ingresó) y «Aplicado a» (facturas) más «A cuenta (saldo a favor)». Botones: «Imputar saldo» (si tiene saldo sin imputar; lleva al estado de cuenta del cliente), «Anular» (`receivables.collect`), «Imprimir».
+`/cobros/<id>`: recibo imprimible con medios (banco, número, fecha de pago, estado del cheque y cuenta donde ingresó) y «Aplicado a» (facturas) más «A cuenta (saldo a favor)». Botones: «Imputar saldo» (si tiene saldo sin imputar; lleva al estado de cuenta del cliente), «Anular» (`receivables.collect`), «PDF» / «Compartir» (recibos vigentes) e «Imprimir».
 
 Cómo anular: «Anular» → «Motivo (obligatorio)» → «Anular recibo». Se revierten todas sus imputaciones (las facturas vuelven a quedar pendientes) y las comisiones que generó (comisión negativa), sale el dinero de cada cuenta y los cheques se devuelven.
 - «El cheque … está <estado>: no se puede anular el cobro. Si fue rechazado, registralo desde Tesorería.» — un cheque del recibo ya no está en cartera (depositado, endosado, etc.).

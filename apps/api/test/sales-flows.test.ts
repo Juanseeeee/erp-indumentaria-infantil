@@ -239,6 +239,24 @@ describe('Flujo B: pedido → reserva → remitos → factura → cobros → not
     expect(after.unappliedCredits).toBe('85063.00');
   });
 
+  it('el vendedor descarga en PDF el remito, la factura y el recibo para mandarlos al cliente', async () => {
+    const pdf = (path: string) => sales.get(path).buffer(true).parse((res, cb) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    const receipt = await owner.customerReceipt.findFirstOrThrow({ where: { companyId: t.companyId, status: 'POSTED' } });
+    for (const path of [`/sales/deliveries/${deliveries[0]}/pdf`, `/sales/documents/${invoiceId}/pdf`, `/sales/receipts/${receipt.id}/pdf`]) {
+      const res = await pdf(path).expect(200);
+      expect(res.headers['content-type']).toContain('application/pdf');
+      expect((res.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+    }
+    // El pedido muestra sus comprobantes: la factura (con lo pendiente tras el cheque rechazado) y los recibos imputados.
+    const o = (await sales.get(`/sales/orders/${orderId}`).expect(200)).body;
+    expect(o.documents.invoices[0].openAmount).toBe('85063');
+    expect(o.documents.receipts.length).toBeGreaterThan(0);
+  });
+
   it('liquidación de comisiones del vendedor', async () => {
     const mine = (await sales.get('/sales/commissions/mine').expect(200)).body;
     expect(mine.summary[0].pending).toBe('2679');

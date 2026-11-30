@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, ApiError } from '@/lib/api';
-import { fmtDate, fmtMoney, fmtQty, isZero, SO_STATUS } from '@/lib/format';
+import { fmtDate, fmtFiscal, fmtMoney, fmtQty, isZero, SO_STATUS } from '@/lib/format';
 import { Can, useCan } from '@/lib/session';
 import { Badge, Button, Card, ConfirmPanel, ErrorBox, Field, Input, PageHeader, Spinner } from '@/components/ui';
+import { PdfActions } from '@/components/pdf-actions';
 
 interface OrderLine {
   id: string;
@@ -44,6 +45,11 @@ interface Order {
   creditNote: string | null;
   credit: { exceeded: boolean; excess: string; exposure: string; limit: string | null; balance: string } | null;
   deliveries: { id: string; number: string; issueDate: string; status: string; invoiceId: string | null }[];
+  /** Facturas de los remitos y cobros imputados a ellas. */
+  documents: {
+    invoices: { id: string; docType: string; pointOfSale: number; number: number | null; status: string; total: string; issueDate: string; label: string; openAmount: string | null }[];
+    receipts: { id: string; number: string; date: string; total: string; status: string; applied: string }[];
+  };
   lines: OrderLine[];
   shortages?: { itemId: string; missing: string }[];
 }
@@ -192,7 +198,35 @@ export default function SalesOrderPage({ params }: { params: Promise<{ id: strin
         </Card>
       </div>
 
-      <Card className="mb-4 overflow-x-auto" tour="pedido-detalle-lineas">
+      <Card className="mb-4 md:hidden" tour="pedido-detalle-lineas">
+        <ul className="divide-y divide-border text-sm">
+          {o.lines.map((l) => (
+            <li key={l.id} className="p-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">{l.sku}</span>
+                <span className="num font-medium">{fmtMoney(l.net)}</span>
+              </div>
+              <p className="text-xs text-muted">{l.name}</p>
+              <p className="num mt-1 text-xs text-muted">
+                {fmtQty(l.qty)} × {fmtMoney(l.unitPrice)}
+                {!isZero(l.discountPct) && ` · desc. ${fmtQty(l.discountPct)} %`}
+                {l.promotionName && <span className="text-success"> · {l.promotionName}</span>}
+              </p>
+              <p className="num mt-1 text-xs">
+                Entregado {fmtQty(l.deliveredQty)} · <strong>pendiente {fmtQty(l.pendingQty)}</strong> · reservado {fmtQty(l.reservedQty)}
+              </p>
+              {deliver && l.id in deliver && (
+                <label className="mt-2 flex items-center justify-between gap-2 text-xs">
+                  A entregar
+                  <Input aria-label={`Entregar ${l.sku} (celular)`} className="num h-8 w-20 text-right" inputMode="decimal" value={deliver[l.id]} onChange={(e) => setDeliver({ ...deliver, [l.id]: e.target.value.replace(',', '.') })} />
+                </label>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      <Card className="mb-4 hidden overflow-x-auto md:block" tour="pedido-detalle-lineas">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-surface-2/60 text-xs text-muted uppercase">
@@ -257,16 +291,59 @@ export default function SalesOrderPage({ params }: { params: Promise<{ id: strin
 
       {o.deliveries.length > 0 && (
         <Card className="p-4" tour="pedido-detalle-remitos">
-          <p className="mb-2 font-medium">Remitos</p>
-          <ul className="text-sm">
-            {o.deliveries.map((d) => (
-              <li key={d.id} className="flex gap-3 py-1">
-                <Link className="font-medium hover:underline" href={`/ventas/remitos/${d.id}`}>{d.number}</Link>
-                <span className="text-muted">{fmtDate(d.issueDate)}</span>
-                {d.status === 'VOIDED' ? <Badge tone="danger">Anulado</Badge> : d.invoiceId ? <Badge tone="success">Facturado</Badge> : <Badge tone="warning">Sin facturar</Badge>}
-              </li>
-            ))}
-          </ul>
+          <p className="font-medium">Comprobantes</p>
+          <p className="mb-3 text-xs text-muted">Descargá el PDF o compartilo desde el celular para mandárselo al cliente. Las facturas se pueden descargar cuando tienen CAE.</p>
+          <div className="flex flex-col gap-4 text-sm">
+            <section>
+              <p className="mb-1 text-xs font-medium tracking-wide text-muted uppercase">Remitos</p>
+              <ul className="divide-y divide-border">
+                {o.deliveries.map((d) => (
+                  <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                    <Link className="font-medium hover:underline" href={`/ventas/remitos/${d.id}`}>{d.number}</Link>
+                    <span className="text-muted">{fmtDate(d.issueDate)}</span>
+                    {d.status === 'VOIDED' ? <Badge tone="danger">Anulado</Badge> : d.invoiceId ? <Badge tone="success">Facturado</Badge> : <Badge tone="warning">Sin facturar</Badge>}
+                    {d.status !== 'VOIDED' && <span className="ml-auto"><PdfActions path={`/sales/deliveries/${d.id}/pdf`} title={`Remito ${d.number}`} tour="pedido-detalle-pdf-remito" /></span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+            {o.documents.invoices.length > 0 && (
+              <section>
+                <p className="mb-1 text-xs font-medium tracking-wide text-muted uppercase">Facturas</p>
+                <ul className="divide-y divide-border">
+                  {o.documents.invoices.map((f) => (
+                    <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                      <Link className="font-medium hover:underline" href={`/ventas/comprobantes/${f.id}`}>{fmtFiscal(f)}</Link>
+                      <span className="num">{fmtMoney(f.total)}</span>
+                      {f.status === 'POSTED' ? (
+                        f.openAmount !== null && Number(f.openAmount) > 0 ? <Badge tone="warning">Debe {fmtMoney(f.openAmount)}</Badge> : <Badge tone="success">Cobrada</Badge>
+                      ) : f.status === 'PENDING_AUTH' ? (
+                        <Badge tone="warning">Esperando CAE</Badge>
+                      ) : (
+                        <Badge tone="danger">{f.status === 'REJECTED' ? 'Rechazada por ARCA' : 'Anulada'}</Badge>
+                      )}
+                      {f.status === 'POSTED' && <span className="ml-auto"><PdfActions path={`/sales/documents/${f.id}/pdf`} title={fmtFiscal(f)} tour="pedido-detalle-pdf-factura" /></span>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {o.documents.receipts.length > 0 && (
+              <section>
+                <p className="mb-1 text-xs font-medium tracking-wide text-muted uppercase">Cobros</p>
+                <ul className="divide-y divide-border">
+                  {o.documents.receipts.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                      {can('accounts.receivable.view') ? <Link className="font-medium hover:underline" href={`/cobros/${r.id}`}>{r.number}</Link> : <span className="font-medium">{r.number}</span>}
+                      <span className="text-muted">{fmtDate(r.date)}</span>
+                      <span className="num">{fmtMoney(r.applied)} aplicado</span>
+                      {r.status === 'POSTED' && can('accounts.receivable.view') && <span className="ml-auto"><PdfActions path={`/sales/receipts/${r.id}/pdf`} title={`Recibo ${r.number}`} tour="pedido-detalle-pdf-recibo" /></span>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
         </Card>
       )}
     </div>

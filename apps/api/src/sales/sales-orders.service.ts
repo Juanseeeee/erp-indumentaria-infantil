@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, SalesOrderStatus } from '@prisma/client';
 import { SalesOrderUpsertInput } from '@erp/contracts';
 import { Dec, DomainError, ErrorCodes, dec, roundMoney } from '@erp/domain-core';
-import { applyPromotions, assertOrderTransition, creditCheck, netUnitPrice, orderStatusFromLines, salesTotals, type PromotionScope } from '@erp/domain-sales';
+import { SALES_DOC_LABELS, applyPromotions, assertOrderTransition, creditCheck, netUnitPrice, orderStatusFromLines, salesTotals, type PromotionScope } from '@erp/domain-sales';
 import type { Tx } from '../prisma/prisma.service';
 import { can, type RequestContext } from '../common/context';
 import { UnitOfWork } from '../common/unit-of-work';
@@ -390,6 +390,32 @@ export class SalesOrdersService {
     const promotions = await tx.promotion.findMany({ where: { id: { in: o.lines.map((l) => l.promotionId).filter((x): x is string => !!x) } }, select: { id: true, name: true } });
     const balances = await tx.stockBalance.groupBy({ by: ['itemId'], where: { itemId: { in: o.lines.map((l) => l.itemId) }, warehouseId: o.warehouseId }, _sum: { onHand: true, reserved: true } });
     const totals = salesTotals(o.lines.map((l) => ({ qty: l.qty.toString(), unitPrice: l.unitPrice.toString(), discountPct: l.discountPct.toString(), vatRate: l.vatRate.toString() })));
+    // Comprobantes del pedido (para verlos y mandarlos al cliente): facturas de sus remitos y cobros imputados a ellas.
+    const invoiceIds = [...new Set(deliveries.map((d) => d.invoiceId).filter((x): x is string => !!x))];
+    const [invoiceDocs, invoiceEntries, receiptRows] = invoiceIds.length
+      ? await Promise.all([
+          tx.fiscalDocument.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, docType: true, pointOfSale: true, number: true, status: true, total: true, issueDate: true }, orderBy: { createdAt: 'asc' } }),
+          tx.accountEntry.findMany({ where: { sourceDocType: 'FISCAL_DOCUMENT', sourceDocId: { in: invoiceIds } }, select: { sourceDocId: true, openAmount: true } }),
+          tx.$queryRaw<{ id: string; number: string; date: Date; total: Prisma.Decimal; status: string; applied: Prisma.Decimal }[]>`
+            SELECT r.id, r.number, r.date, r.total, r.status::text AS status, SUM(a.amount) AS applied
+            FROM account_allocations a
+            JOIN account_entries d ON d.id = a.debit_entry_id
+            JOIN account_entries c ON c.id = a.credit_entry_id AND c.source_doc_type = 'CUSTOMER_RECEIPT'
+            JOIN customer_receipts r ON r.id = c.source_doc_id
+            WHERE d.source_doc_type = 'FISCAL_DOCUMENT' AND d.source_doc_id = ANY(${invoiceIds}::uuid[])
+              AND a.reversal_of_id IS NULL AND NOT EXISTS (SELECT 1 FROM account_allocations x WHERE x.reversal_of_id = a.id)
+            GROUP BY r.id ORDER BY r.date`,
+        ])
+      : [[], [], []];
+    const documents = {
+      invoices: invoiceDocs.map((d) => ({
+        ...d,
+        total: d.total.toString(),
+        label: SALES_DOC_LABELS[d.docType] ?? d.docType,
+        openAmount: invoiceEntries.find((e) => e.sourceDocId === d.id)?.openAmount.toString() ?? null,
+      })),
+      receipts: receiptRows.map((r) => ({ ...r, total: r.total.toString(), applied: r.applied.toString() })),
+    };
     const credit = OPEN_STATUSES.includes(o.status) || o.status === 'DRAFT' ? await this.creditStatus(tx, o.customerId, o.status === 'DRAFT' ? dec(o.total.toString()) : dec(0)) : null;
     return {
       ...o,
@@ -401,6 +427,7 @@ export class SalesOrdersService {
       priceList,
       seller,
       deliveries,
+      documents,
       creditApprover: approver?.name ?? null,
       credit: credit && { exceeded: credit.exceeded, excess: credit.excess.toFixed(2), exposure: credit.exposure.toFixed(2), limit: credit.limit?.toFixed(2) ?? null, balance: credit.balance.toFixed(2) },
       lines: o.lines.map((l, i) => {

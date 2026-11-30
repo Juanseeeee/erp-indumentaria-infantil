@@ -215,3 +215,25 @@ export function ConfirmPanel({
     </Card>
   );
 }
+
+/** Ventana modal simple: se cierra con Esc, con el fondo o con «Cancelar». */
+export function Modal({ open, title, onClose, children, tour }: { open: boolean; title: string; onClose: () => void; children: ReactNode; tour?: string }) {
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+    >
+      <div role="dialog" aria-modal="true" aria-label={title} data-tour={tour} className="max-h-[90vh] w-full overflow-y-auto rounded-t-xl border border-border bg-surface p-4 shadow-2xl sm:max-w-lg sm:rounded-xl">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="font-semibold">{title}</h2>
+          <button type="button" onClick={onClose} className="rounded p-1 text-muted hover:bg-surface-2 hover:text-text" aria-label="Cerrar">
+            ✕
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

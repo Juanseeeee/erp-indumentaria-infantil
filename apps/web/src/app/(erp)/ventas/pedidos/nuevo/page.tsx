@@ -169,7 +169,7 @@ export default function NewSalesOrderPage() {
   const canSave = !!customerId && !!wh && list.length > 0 && missingPrice.length === 0;
 
   return (
-    <div className="max-w-6xl">
+    <div className="max-w-6xl pb-24 md:pb-0">
       <PageHeader title="Nuevo pedido" description="Elegí el cliente, buscá cada modelo y cargá las cantidades en la grilla (también podés pegar desde Excel)." />
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="flex flex-col gap-4">
@@ -341,6 +341,16 @@ export default function NewSalesOrderPage() {
           </Card>
         </aside>
       </div>
+      {/* Celular: total y confirmar siempre a mano, sin bajar hasta el final. */}
+      {list.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t border-border bg-surface px-4 py-3 shadow-[0_-4px_12px_rgb(0_0_0/0.06)] md:hidden" data-tour="pedido-nuevo-barra">
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="num font-semibold">{fmtMoney(totals?.total.toString() ?? '0')}</p>
+            <p className="text-xs text-muted">{list.reduce((a, l) => a + Number(l.qty), 0).toLocaleString('es-AR')} prendas{missingPrice.length > 0 ? ' · hay artículos sin precio' : ''}</p>
+          </div>
+          <Button loading={save.isPending} disabled={!canSave} onClick={() => save.mutate(true)}>Confirmar pedido</Button>
+        </div>
+      )}
     </div>
   );
 }
