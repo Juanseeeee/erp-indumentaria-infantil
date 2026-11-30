@@ -8,6 +8,7 @@ import { can, type RequestContext } from '../common/context';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, NumberingService, readSetting } from '../common/common.service';
 import { businessDate } from '../common/dates';
+import { resolveVatRate } from '../common/vat';
 import { StockService } from '../inventory/stock.service';
 import { AccountsService } from '../accounts/accounts.service';
 import { PricingService } from './pricing.service';
@@ -54,7 +55,8 @@ export class SalesOrdersService {
       select: { id: true, sku: true, kind: true, isActive: true, variant: { select: { productId: true, product: { select: { categoryId: true, collectionId: true } } } } },
     });
     const prices = await this.pricing.resolve(tx, priceListId, itemIds);
-    const vatRate = String(await readSetting(tx, ctx.companyId, 'sales.vatRate', '21'));
+    // IVA de la empresa (0 si es monotributista); otra alícuota requiere `taxes.vat.edit`.
+    const vatRate = await resolveVatRate(tx, ctx, input.vatRate);
     const maxDiscount = dec(String(await readSetting(tx, ctx.companyId, 'sales.maxDiscountPct', 15)));
     const managesPrices = can(ctx, 'sales.prices.manage');
     const today = businessDate();

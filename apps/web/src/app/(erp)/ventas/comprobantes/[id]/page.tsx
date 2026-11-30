@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { dec, roundMoney } from '@erp/domain-core';
 import { api } from '@/lib/api';
 import { ENTRY_TYPES, FD_STATUS, fmtDate, fmtFiscal, fmtMoney, fmtQty, isZero, TAX_CONDITION_LABELS } from '@/lib/format';
-import { Can, useMasterData } from '@/lib/session';
+import { Can, VAT_RATES, useMasterData, useVat } from '@/lib/session';
 import { DocHeader, PrintButton } from '@/components/doc-print';
 import { Badge, Button, Card, ErrorBox, Field, Input, Select, Spinner } from '@/components/ui';
 
@@ -41,6 +41,7 @@ interface Doc {
 }
 
 export default function SalesDocumentPage({ params }: { params: Promise<{ id: string }> }) {
+  const vat = useVat();
   const { id } = use(params);
   const qc = useQueryClient();
   const { data: md } = useMasterData();
@@ -48,7 +49,7 @@ export default function SalesDocumentPage({ params }: { params: Promise<{ id: st
   const [panel, setPanel] = useState<'NC' | 'ND' | null>(null);
   const [ncQty, setNcQty] = useState<Record<string, string>>({});
   const [restock, setRestock] = useState('');
-  const [concept, setConcept] = useState({ description: '', net: '', vatRate: '21' });
+  const [concept, setConcept] = useState({ description: '', net: '', vatRate: '' });
   const [reason, setReason] = useState('');
 
   const after = (r: { id: string; status: string }, what: string) => {
@@ -151,8 +152,8 @@ export default function SalesDocumentPage({ params }: { params: Promise<{ id: st
             <Field label={panel === 'NC' ? 'Bonificación (concepto)' : 'Concepto'} htmlFor="cdesc"><Input id="cdesc" value={concept.description} onChange={(e) => setConcept({ ...concept, description: e.target.value })} /></Field>
             <Field label="Neto" htmlFor="cnet"><Input id="cnet" className="num text-right" inputMode="decimal" value={concept.net} onChange={(e) => setConcept({ ...concept, net: e.target.value.replace(',', '.') })} /></Field>
             <Field label="IVA %" htmlFor="cvat">
-              <Select id="cvat" value={concept.vatRate} onChange={(e) => setConcept({ ...concept, vatRate: e.target.value })}>
-                {['21', '10.5', '27', '0'].map((r) => <option key={r} value={r}>{r.replace('.', ',')}</option>)}
+              <Select id="cvat" disabled={!vat.canEdit} title={vat.canEdit ? undefined : 'Solo quien tiene permiso puede cambiar el IVA'} value={concept.vatRate || vat.rate} onChange={(e) => setConcept({ ...concept, vatRate: e.target.value })}>
+                {VAT_RATES.map((r) => <option key={r} value={r}>{r.replace('.', ',')}</option>)}
               </Select>
             </Field>
           </div>

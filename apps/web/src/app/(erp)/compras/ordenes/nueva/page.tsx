@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import { useMasterData } from '@/lib/session';
+import { useMasterData, useVat } from '@/lib/session';
 import { PurchaseLines, type PLine } from '@/components/purchase-lines';
 import { Button, Card, Field, Input, PageHeader, Select, Spinner, Textarea } from '@/components/ui';
 
@@ -17,6 +17,7 @@ interface RequestRow {
 }
 
 function NewPurchaseOrder() {
+  const vat = useVat();
   const router = useRouter();
   const params = useSearchParams();
   const { data: md } = useMasterData();
@@ -39,7 +40,7 @@ function NewPurchaseOrder() {
     setLines(
       found.map(({ l, items }) => {
         const it = items.find((i) => i.id === l.itemId);
-        return { itemId: l.itemId, sku: it?.sku ?? '', name: it?.name ?? '', uom: '', qty: l.qty, unitPrice: '', vatRate: '21' };
+        return { itemId: l.itemId, sku: it?.sku ?? '', name: it?.name ?? '', uom: '', qty: l.qty, unitPrice: '', vatRate: vat.rate };
       }),
     );
     if (!supplierId && found[0]?.l.supplierId) setSupplierId(found[0].l.supplierId);

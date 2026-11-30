@@ -65,7 +65,8 @@ El estado se recalcula solo con cada remito emitido o anulado. Un pedido no se p
 - Al elegir el cliente se completan solos: lista de precios del cliente, depósito sugerido y domicilio de entrega (el domicilio aparece como texto de ayuda; si se deja vacío se usa el del cliente). Panel lateral del cliente: «Vendedor», «Condición» (condición de pago; «Contado» si no tiene), «Saldo», «Pedidos abiertos», «Límite» («Sin límite» si no tiene), «Crédito disponible» (en rojo si el total del pedido lo supera).
 - Carga de artículos: elegir «Modelo» y completar la grilla talle × color. En gris se ve el disponible en el depósito. Se puede pegar desde Excel (filas = colores, columnas = talles), moverse con flechas/Enter, y usar «Curva: unidades por celda» + «Aplicar a todo el modelo» para poner la misma cantidad en todas las celdas activas. Las variantes inactivas aparecen tachadas y no se pueden cargar.
 - Tabla de líneas: Artículo, Cantidad, Disponible (en naranja si se pide más de lo disponible), Precio neto, Descuento (con el nombre de la promoción si aplica), y el tacho para quitar la línea.
-- Totales: Prendas, Neto, IVA, Total. Los descuentos y promociones se calculan en el servidor en una vista previa.
+- Totales: Prendas y Total (con IVA distinto de 0 también Neto e IVA). Los descuentos y promociones se calculan en el servidor en una vista previa.
+- IVA del pedido: el de la empresa (hoy **0 %, monotributista**). Quien tiene el permiso «Cambiar la alícuota de IVA» ve el selector «IVA del pedido» para usar otra alícuota; el vendedor no lo ve ni puede cambiarlo.
 - Botones: «Guardar y confirmar» y «Guardar borrador».
 
 ### Cómo cargar un pedido
@@ -82,7 +83,7 @@ Los botones de guardar quedan deshabilitados si falta cliente, depósito, línea
 ### Precio, descuentos y promociones en el pedido
 
 - **Lista de precios usada**: la elegida en el pedido → si no, la del cliente → si no, la lista predeterminada de la empresa. Si no hay ninguna: «El cliente no tiene lista de precios asignada: elegí una.»
-- **Precio de cada variante**: precio propio de la variante (excepción) si existe; si no, el precio del modelo. Se toma el último precio con vigencia hasta hoy. Si la lista incluye IVA, el pedido guarda el precio neto (precio / 1,21). IVA de venta: 21 % (configurable por empresa).
+- **Precio de cada variante**: precio propio de la variante (excepción) si existe; si no, el precio del modelo. Se toma el último precio con vigencia hasta hoy. Si la lista incluye IVA y la empresa discrimina IVA, el pedido guarda el precio neto (precio / 1,21). IVA de venta: el de la empresa — hoy 0 % porque es monotributista (Configuración › «IVA»).
 - El precio de lista no se puede modificar desde la pantalla del pedido.
 - **Descuento automático** (con «Descuento manual %» vacío): en cada línea rige el **mejor** entre el descuento general del cliente y la promoción vigente que le corresponda. **No se suman.**
 - **Descuento manual**: un único % que se aplica a todas las líneas y reemplaza al automático (anula las promociones).
@@ -210,7 +211,7 @@ Permiso `sales.invoice`. Solo sobre facturas en estado Autorizado.
 1. Abrí la factura → «Nota de crédito».
 2. Por cada línea de mercadería se ve «quedan N» (lo que falta acreditar). Cargá la cantidad a acreditar.
 3. «Reingresar la mercadería devuelta a»: elegí un depósito propio si la mercadería vuelve físicamente; «No reingresa» si es solo ajuste de precio/cantidad.
-4. Opcional, bonificación sin mercadería: «Bonificación (concepto)» (mínimo 3 caracteres), «Neto» e «IVA %» (21, 10,5, 27 o 0). Si falta el neto, el concepto se ignora.
+4. Opcional, bonificación sin mercadería: «Bonificación (concepto)» (mínimo 3 caracteres), «Neto» e «IVA %» (por defecto el de la empresa, hoy 0; cambiarlo requiere el permiso «Cambiar la alícuota de IVA»). Si falta el neto, el concepto se ignora.
 5. «Motivo» (mínimo 3 caracteres) → «Emitir».
 Efectos al autorizarse: reduce la deuda del cliente; se **aplica automáticamente** al saldo pendiente de la factura (si la factura ya estaba cobrada, el crédito queda como saldo a favor del cliente); si se eligió depósito, la mercadería reingresa al stock al costo con que salió en el remito. No toca el pedido ni los remitos.
 
@@ -364,7 +365,7 @@ Reglas:
 - Ruta: `/ventas/comisiones` · Con `sales.commissions.manage` se ve la pantalla «Comisiones» completa; con solo `sales.view` se ve «Mis comisiones» (únicamente lo propio).
 - En esta empresa la comisión **es el sueldo del vendedor**: no tiene sueldo fijo. Se liquida cada semana y se le paga en efectivo o por transferencia. El % habitual es **10 %**.
 - Regla: la comisión se calcula **sobre lo cobrado, sin IVA**, no sobre lo facturado. Se devenga cuando un **recibo** se imputa a una **factura** que tiene vendedor y % de comisión (cobrar el 50 % de la factura = 50 % de su neto). Revertir la imputación o anular el recibo genera la comisión negativa.
-- Ejemplo: factura de $ 121.000 (neto $ 100.000 + IVA 21 %). El cliente paga $ 60.500 → base $ 50.000 → comisión al 10 % = $ 5.000.
+- Ejemplo (empresa monotributista, sin IVA): factura de $ 100.000. El cliente paga $ 50.000 → comisión al 10 % = $ 5.000. Si la empresa discriminara IVA: factura de $ 121.000 (neto $ 100.000 + IVA 21 %), paga $ 60.500 → base $ 50.000 → comisión $ 5.000.
 - Las notas de crédito aplicadas a la factura no generan ni descuentan comisión.
 - El % se toma del vendedor **al emitir la factura** y queda fijo en ella; cambiar el % solo rige para facturas futuras.
 

@@ -353,7 +353,7 @@ export default function CommissionsPage() {
           <ol className="list-decimal space-y-1 pl-5 text-muted">
             <li>El vendedor vende y se emite la factura: queda con su %.</li>
             <li>Cuando el cliente paga y el cobro se imputa a esa factura, se devenga la comisión sobre lo cobrado <strong>sin IVA</strong>.</li>
-            <li>Ejemplo: factura de $ 121.000 (neto $ 100.000 + IVA). Cobra la mitad ($ 60.500) → base $ 50.000 → comisión al 10 % = $ 5.000.</li>
+            <li>Ejemplo: factura de $ 100.000 sin IVA. Cobra la mitad ($ 50.000) → comisión al 10 % = $ 5.000. Si la factura tuviera IVA, se descuenta antes de calcular.</li>
             <li>Cada semana, «Liquidar» y después «Pagar» desde caja o banco.</li>
           </ol>
         </Card>

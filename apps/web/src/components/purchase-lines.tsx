@@ -5,6 +5,7 @@ import { dec, roundMoney } from '@erp/domain-core';
 import { fmtMoney } from '@/lib/format';
 import { ItemPicker } from './item-picker';
 import { Input, Select } from './ui';
+import { VAT_RATES, useVat } from '@/lib/session';
 
 export interface PLine {
   itemId: string;
@@ -28,13 +29,14 @@ const lineNet = (l: PLine) => {
 
 /** Editor de líneas de compra: buscar material, cantidad, precio neto e IVA. */
 export function PurchaseLines({ lines, setLines, kind = 'MATERIAL' }: { lines: PLine[]; setLines: (fn: (l: PLine[]) => PLine[]) => void; kind?: 'MATERIAL' | 'VARIANT' }) {
+  const vat = useVat();
   return (
     <>
       <div className="p-3">
         <ItemPicker
           kind={kind}
           onPick={(it) =>
-            setLines((ls) => (ls.some((l) => l.itemId === it.item_id) ? ls : [...ls, { itemId: it.item_id, sku: it.sku, name: it.name, uom: it.uom, qty: '', unitPrice: '', vatRate: '21' }]))
+            setLines((ls) => (ls.some((l) => l.itemId === it.item_id) ? ls : [...ls, { itemId: it.item_id, sku: it.sku, name: it.name, uom: it.uom, qty: '', unitPrice: '', vatRate: vat.rate }]))
           }
         />
       </div>
@@ -61,8 +63,8 @@ export function PurchaseLines({ lines, setLines, kind = 'MATERIAL' }: { lines: P
                   <Input className="num ml-auto w-28 text-right" inputMode="decimal" aria-label={`Precio ${l.sku}`} value={l.unitPrice} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, unitPrice: norm(e.target.value) } : x)))} />
                 </td>
                 <td className="px-3 py-2 text-right">
-                  <Select aria-label={`IVA ${l.sku}`} className="ml-auto w-24" value={l.vatRate} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, vatRate: e.target.value } : x)))}>
-                    {['21', '10.5', '27', '0'].map((r) => <option key={r} value={r}>{r.replace('.', ',')} %</option>)}
+                  <Select aria-label={`IVA ${l.sku}`} className="ml-auto w-24" disabled={!vat.canEdit} title={vat.canEdit ? undefined : 'Solo quien tiene permiso puede cambiar el IVA'} value={l.vatRate} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, vatRate: e.target.value } : x)))}>
+                    {VAT_RATES.map((r) => <option key={r} value={r}>{r.replace('.', ',')} %</option>)}
                   </Select>
                 </td>
                 <td className="num px-3 py-2 text-right">{fmtMoney(lineNet(l))}</td>

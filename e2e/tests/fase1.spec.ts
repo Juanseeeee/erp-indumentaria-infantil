@@ -114,6 +114,9 @@ test('alta de cliente valida CUIT', async ({ page }) => {
 test('el operario de planta ve el sistema en el celular @mobile', async ({ page }) => {
   await login(page, 'produccion@ositos.demo');
   await page.getByRole('button', { name: 'Abrir menú' }).click();
-  await expect(page.getByRole('link', { name: 'Stock' }).first()).toBeVisible();
+  // El menú lateral es plegable: se abre la sección «Inventario».
+  const section = page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: 'Inventario' }).last();
+  if ((await section.getAttribute('aria-expanded')) === 'false') await section.click();
+  await expect(page.getByRole('link', { name: 'Stock' }).last()).toBeVisible();
   await shot(page, '08-celular-menu');
 });

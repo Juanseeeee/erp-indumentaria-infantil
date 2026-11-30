@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Plus, Trash2 } from 'lucide-react';
+import { useVat } from '@/lib/session';
 import { api } from '@/lib/api';
 import { fmtDate, fmtDateTime, fmtMoney, fmtQty, todayISO } from '@/lib/format';
 import { Button, Card, Field, Input, PageHeader, Select } from '@/components/ui';
@@ -33,6 +34,7 @@ const sumMoney = (vals: string[]) => {
 };
 
 export default function SettlementsPage() {
+  const vat = useVat();
   const qc = useQueryClient();
   const [workshopId, setWorkshopId] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
@@ -128,7 +130,7 @@ export default function SettlementsPage() {
                 <Field label="Tipo" htmlFor="dt"><Select id="dt" value={inv.docType} onChange={(e) => setInv((v) => ({ ...v, docType: e.target.value }))}><option>FC</option><option>FB</option><option>FA</option></Select></Field>
                 <Field label="Punto de venta" htmlFor="pv"><Input id="pv" inputMode="numeric" value={inv.pointOfSale} onChange={(e) => setInv((v) => ({ ...v, pointOfSale: e.target.value.replace(/\D/g, '') }))} /></Field>
                 <Field label="Número" htmlFor="nro"><Input id="nro" inputMode="numeric" value={inv.number} onChange={(e) => setInv((v) => ({ ...v, number: e.target.value.replace(/\D/g, '') }))} /></Field>
-                <Field label="IVA %" htmlFor="iva"><Select id="iva" value={inv.vatRate} onChange={(e) => setInv((v) => ({ ...v, vatRate: e.target.value }))}><option value="0">0 (monotributo)</option><option value="21">21</option><option value="10.5">10,5</option></Select></Field>
+                <Field label="IVA %" htmlFor="iva"><Select id="iva" disabled={!vat.canEdit} title={vat.canEdit ? undefined : 'Solo quien tiene permiso puede cambiar el IVA'} value={inv.vatRate} onChange={(e) => setInv((v) => ({ ...v, vatRate: e.target.value }))}><option value="0">0 (monotributo)</option><option value="21">21</option><option value="10.5">10,5</option></Select></Field>
               </>
             )}
             <Field tour="liq-fecha" label="Fecha" htmlFor="fd"><Input id="fd" type="date" value={inv.issueDate} onChange={(e) => setInv((v) => ({ ...v, issueDate: e.target.value }))} /></Field>

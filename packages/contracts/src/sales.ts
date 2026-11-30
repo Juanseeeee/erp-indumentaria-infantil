@@ -106,6 +106,8 @@ export const SalesOrderUpsertSchema = z.object({
   promisedAt: optionalDate(),
   deliveryAddress: optionalText(300),
   notes: optionalText(2000),
+  /** IVA del pedido. Si no se indica, el de la empresa (0 si es monotributista). Cambiarlo requiere `taxes.vat.edit`. */
+  vatRate: z.enum(['0', '10.5', '21', '27']).optional().nullable(),
   lines: z
     .array(OrderLineSchema)
     .min(1, 'Cargá al menos una línea')
@@ -146,7 +148,8 @@ export type SalesInvoiceCreateInput = z.infer<typeof SalesInvoiceCreateSchema>;
 const ConceptLineSchema = z.object({
   description: z.string().trim().min(3).max(200),
   net: positiveMoney(),
-  vatRate: z.enum(['0', '10.5', '21', '27']).default('21'),
+  /** Si no se indica, el IVA de la empresa. */
+  vatRate: z.enum(['0', '10.5', '21', '27']).optional().nullable(),
 });
 
 export const CreditNoteCreateSchema = z

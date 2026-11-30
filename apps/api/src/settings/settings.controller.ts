@@ -17,6 +17,7 @@ import {
   ApprovalRuleSchema,
   CollectionSchema,
   CompanyUpdateSchema,
+  TaxSettingsSchema,
   PaymentTermSchema,
   PurchasingPointsOfSaleSchema,
   SettingsService,
@@ -50,6 +51,12 @@ export class SettingsController {
   @RequirePermissions('settings.company.edit')
   updateCompany(@Ctx() ctx: RequestContext, @Body(new ZodPipe(CompanyUpdateSchema)) b: z.infer<typeof CompanyUpdateSchema>) {
     return this.settings.updateCompany(ctx, b);
+  }
+
+  @Put('tax')
+  @RequirePermissions('settings.company.edit')
+  tax(@Ctx() ctx: RequestContext, @Body(new ZodPipe(TaxSettingsSchema)) b: z.infer<typeof TaxSettingsSchema>) {
+    return this.settings.setTax(ctx, b);
   }
 
   @Put('approval-rules')

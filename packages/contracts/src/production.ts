@@ -41,7 +41,8 @@ export const PurchaseOrderCreateSchema = z.object({
         itemId: zUuid(),
         qty: positiveQty(),
         unitPrice: zDecimal({ scale: 6 }),
-        vatRate: VatRateSchema.default('21'),
+        /** Si no se indica, el IVA de la empresa (0 si es monotributista). */
+        vatRate: VatRateSchema.optional().nullable(),
       }),
     )
     .min(1, 'Cargá al menos una línea'),
@@ -88,7 +89,7 @@ export const SupplierInvoiceCreateSchema = z.object({
         description: z.string().trim().min(1).max(200),
         qty: positiveQty(),
         unitPrice: zDecimal({ scale: 6 }),
-        vatRate: VatRateSchema,
+        vatRate: VatRateSchema.optional().nullable(),
       }),
     )
     .min(1),
@@ -213,7 +214,7 @@ export const WorkshopSettlementCreateSchema = z.object({
       docType: z.enum(['FA', 'FB', 'FC']),
       pointOfSale: z.coerce.number().int().min(0).max(99999),
       number: z.coerce.number().int().min(1).max(99999999),
-      vatRate: VatRateSchema.default('0'),
+      vatRate: VatRateSchema.optional().nullable(),
     })
     .optional()
     .nullable(),

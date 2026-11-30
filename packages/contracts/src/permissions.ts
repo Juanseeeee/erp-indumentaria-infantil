@@ -12,6 +12,7 @@ export const PERMISSIONS = {
   'audit.view': 'Consultar auditoría',
   'alerts.manage': 'Configurar alertas y ver las de todos los usuarios',
   'executive.view': 'Ver el tablero de Dirección (ventas, cobranzas, fondos y deudas)',
+  'taxes.vat.edit': 'Cambiar la alícuota de IVA de una operación (pedidos, notas, compras, liquidaciones)',
 
   'parties.view': 'Ver clientes, proveedores y talleres',
   'parties.create': 'Crear clientes, proveedores y talleres',
@@ -94,7 +95,7 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: Permissio
       'catalog.view', 'materials.view', 'inventory.view', 'costs.view', 'data.export', 'data.import',
       'purchasing.view', 'purchasing.invoice', 'accounts.payable.view', 'production.view', 'production.settle',
       'sales.view', 'sales.order', 'sales.credit.override', 'sales.invoice', 'sales.prices.manage',
-      'sales.commissions.manage', 'accounts.receivable.view', 'receivables.collect',
+      'sales.commissions.manage', 'accounts.receivable.view', 'receivables.collect', 'taxes.vat.edit',
       'treasury.view', 'treasury.accounts.manage', 'treasury.move', 'payables.pay', 'periods.close', 'executive.view', 'alerts.manage',
     ),
   },
@@ -103,7 +104,7 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: Permissio
     permissions: P(
       'parties.view', 'parties.create', 'parties.edit', 'materials.view', 'materials.create', 'materials.edit',
       'inventory.view', 'costs.view', 'data.export', 'purchasing.view', 'purchasing.order', 'purchasing.receive',
-      'purchasing.invoice', 'accounts.payable.view', 'production.view', 'techsheets.view',
+      'purchasing.invoice', 'accounts.payable.view', 'production.view', 'techsheets.view', 'taxes.vat.edit',
     ),
   },
   PRODUCTION: {

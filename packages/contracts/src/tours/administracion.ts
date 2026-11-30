@@ -206,6 +206,34 @@ export const TOURS_ADMINISTRACION: Tour[] = [
 
   // ───────────────────────── Configuración: empresa ─────────────────────────
   {
+    id: 'admin-configurar-iva',
+    area: 'Administración',
+    title: 'Configurar el IVA de la empresa',
+    description: 'Monotributo (todo con IVA 0, facturas C) o responsable inscripto (alícuota por defecto, facturas A/B).',
+    permissions: ['settings.company.edit'],
+    keywords: ['iva', 'monotributo', 'monotributista', 'responsable inscripto', 'alicuota', 'sin iva', 'iva cero', 'condicion fiscal', 'factura c', 'pasar a responsable inscripto', 'cambiar iva'],
+    steps: [
+      {
+        route: '/configuracion',
+        target: 'config-tab-empresa',
+        title: 'Empresa y aprobaciones',
+        body: 'En «Configuración», pestaña «Empresa y aprobaciones» (es la que se abre primero). Tocá **Siguiente**.',
+      },
+      {
+        route: '/configuracion',
+        target: 'config-iva',
+        title: 'Condición frente al IVA',
+        body: '«Monotributo» o «Exento»: todas las operaciones van con **IVA 0** y se emiten facturas C. «Responsable inscripto»: elegí la «Alícuota por defecto» (21 % habitual) y se emiten facturas A o B.',
+      },
+      {
+        route: '/configuracion',
+        target: 'config-iva-guardar',
+        title: 'Guardar',
+        body: 'Tocá «Guardar». Rige para las operaciones nuevas; las ya cargadas no cambian. Cambiar el IVA de una operación puntual requiere el permiso «Cambiar la alícuota de IVA» (los vendedores no lo tienen).',
+      },
+    ],
+  },
+  {
     id: 'empresa-datos',
     area: 'Administración',
     title: 'Cambiar los datos de la empresa',

@@ -40,6 +40,18 @@ export interface MasterData {
   paymentTerms: { id: string; name: string; days: number[] }[];
   zones: { id: string; name: string }[];
   costCenters: { id: string; code: string; name: string; isActive: boolean }[];
+  /** Condición fiscal de la empresa y su IVA por defecto (0 si es monotributista). */
+  tax: { taxCondition: string; vatRate: string };
+}
+
+export const VAT_RATES = ['0', '10.5', '21', '27'];
+
+/** IVA por defecto de la empresa y si el usuario puede usar otra alícuota (`taxes.vat.edit`). */
+export function useVat() {
+  const { data } = useMasterData();
+  const can = useCan();
+  const rate = data?.tax?.vatRate ?? '0';
+  return { rate, canEdit: can('taxes.vat.edit'), discriminates: rate !== '0', taxCondition: data?.tax?.taxCondition ?? '' };
 }
 
 export function useMasterData() {

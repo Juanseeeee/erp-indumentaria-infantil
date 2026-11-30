@@ -181,8 +181,12 @@ export default function SalesOrderPage({ params }: { params: Promise<{ id: strin
         </Card>
         <Card className="p-4 text-sm">
           <dl className="grid grid-cols-2 gap-y-1">
-            <dt className="text-muted">Neto</dt><dd className="num text-right">{fmtMoney(o.netTotal)}</dd>
-            <dt className="text-muted">IVA</dt><dd className="num text-right">{fmtMoney(o.vatTotal)}</dd>
+            {Number(o.vatTotal) !== 0 && (
+              <>
+                <dt className="text-muted">Neto</dt><dd className="num text-right">{fmtMoney(o.netTotal)}</dd>
+                <dt className="text-muted">IVA</dt><dd className="num text-right">{fmtMoney(o.vatTotal)}</dd>
+              </>
+            )}
             <dt className="font-medium">Total</dt><dd className="num text-right font-semibold">{fmtMoney(o.total)}</dd>
           </dl>
         </Card>

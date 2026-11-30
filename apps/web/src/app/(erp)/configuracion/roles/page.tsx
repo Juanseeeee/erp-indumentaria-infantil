@@ -23,6 +23,7 @@ const MODULE_LABELS: Record<string, string> = {
   inventory: 'Inventario',
   costs: 'Costos (sensible)',
   data: 'Datos',
+  taxes: 'Impuestos',
 };
 
 /** Matriz de roles × permisos. Edita roles existentes y crea roles personalizados. */

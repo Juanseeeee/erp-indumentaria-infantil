@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DomainError, ErrorCodes, computeInvoiceTotals, dec, roundMoney, sum } from '@erp/domain-core';
 import type { WorkshopSettlementCreateInput } from '@erp/contracts';
 import type { RequestContext } from '../common/context';
+import { resolveVatRate } from '../common/vat';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, NumberingService } from '../common/common.service';
 import { AccountsService } from '../accounts/accounts.service';
@@ -68,7 +69,8 @@ export class SettlementsService {
         if (net.isNegative()) throw new DomainError(ErrorCodes.VALIDACION, 'Los descuentos superan el importe a liquidar.');
 
         const number = `LT-${await this.numbering.next(tx, ctx.companyId, 'WORKSHOP_SETTLEMENT', '', 6)}`;
-        const vatRate = input.invoice?.vatRate ?? '0';
+        // Talleres monotributistas: IVA 0 salvo que quien liquida (con permiso) indique otra alícuota.
+        const vatRate = await resolveVatRate(tx, ctx, input.invoice?.vatRate, '0');
         const totals = computeInvoiceTotals([{ qty: '1', unitPrice: net.toString(), vatRate }]);
         const docType = input.invoice?.docType ?? 'LIQ';
         const pointOfSale = input.invoice?.pointOfSale ?? 0;

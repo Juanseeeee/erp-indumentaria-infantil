@@ -10,6 +10,7 @@ import {
 } from '@erp/contracts';
 import type { Tx } from '../prisma/prisma.service';
 import { can, RequestContext } from '../common/context';
+import { defaultVatRate, resolveVatRate } from '../common/vat';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, NumberingService } from '../common/common.service';
 import { StockService } from '../inventory/stock.service';
@@ -104,6 +105,8 @@ export class PurchasingService {
       ctx,
       async (tx) => {
         await this.assertSupplier(tx, input.supplierId);
+        const vatDefault = await defaultVatRate(tx, ctx.companyId);
+        for (const l of input.lines) l.vatRate = (await resolveVatRate(tx, ctx, l.vatRate, vatDefault)) as typeof l.vatRate;
         const items = await tx.item.findMany({ where: { id: { in: input.lines.map((l) => l.itemId) } } });
         if (items.length !== new Set(input.lines.map((l) => l.itemId)).size) throw new DomainError(ErrorCodes.VALIDACION, 'Hay artículos inexistentes.');
         const net = roundMoney(input.lines.reduce((a, l) => a.plus(dec(l.qty).times(l.unitPrice)), dec(0)));
@@ -122,7 +125,7 @@ export class PurchasingService {
             approvedBy: needsApproval ? null : ctx.userId,
             createdBy: ctx.userId,
             lines: {
-              create: input.lines.map((l) => ({ companyId: ctx.companyId, itemId: l.itemId, qty: l.qty, unitPrice: l.unitPrice, vatRate: l.vatRate })),
+              create: input.lines.map((l) => ({ companyId: ctx.companyId, itemId: l.itemId, qty: l.qty, unitPrice: l.unitPrice, vatRate: l.vatRate ?? vatDefault })),
             },
           },
           include: { lines: true },
@@ -338,6 +341,8 @@ export class PurchasingService {
       ctx,
       async (tx) => {
         const supplier = await this.assertSupplier(tx, input.supplierId);
+        const vatDefault = await defaultVatRate(tx, ctx.companyId);
+        for (const l of input.lines) l.vatRate = (await resolveVatRate(tx, ctx, l.vatRate, vatDefault)) as typeof l.vatRate;
         const dup = await tx.fiscalDocument.findFirst({
           where: { direction: 'PURCHASE', partyId: input.supplierId, docType: input.docType, pointOfSale: input.pointOfSale, number: input.number },
         });
@@ -363,7 +368,7 @@ export class PurchasingService {
           if (dev.abs().gt(tolerance)) warnings.push(`${l.description}: precio ${dev.isPositive() ? '+' : ''}${dev.toString()} % respecto de lo recibido.`);
           await tx.goodsReceiptLine.update({ where: { id: rl.id }, data: { invoicedQty: { increment: NC_TYPES.has(input.docType) ? dec(l.qty).negated().toString() : l.qty } } });
         }
-        const totals = computeInvoiceTotals(input.lines, input.otherTaxes);
+        const totals = computeInvoiceTotals(input.lines.map((l) => ({ ...l, vatRate: l.vatRate ?? vatDefault })), input.otherTaxes);
         const sign = NC_TYPES.has(input.docType) ? -1 : 1;
         const dueDate = input.dueDate ?? (await this.accounts.defaultDueDate(tx, input.supplierId, input.issueDate));
         const doc = await tx.fiscalDocument.create({
@@ -391,7 +396,7 @@ export class PurchasingService {
                 description: l.description,
                 qty: l.qty,
                 unitPrice: l.unitPrice,
-                vatRate: l.vatRate,
+                vatRate: l.vatRate ?? vatDefault,
                 net: totals.lines[i]!.net.toString(),
                 vat: totals.lines[i]!.vat.toString(),
                 receiptLineId: l.receiptLineId ?? null,

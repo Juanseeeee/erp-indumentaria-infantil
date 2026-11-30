@@ -14,11 +14,17 @@ import {
 import type { RequestContext } from '../common/context';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService } from '../common/common.service';
+import { VAT_RATE_KEY, defaultVatRate } from '../common/vat';
 
 export const CompanyUpdateSchema = z.object({
   legalName: z.string().trim().min(1),
   tradeName: z.string().trim().optional().nullable(),
   address: z.string().trim().optional().nullable(),
+});
+/** Condición fiscal de la empresa y alícuota por defecto (solo si es responsable inscripta). */
+export const TaxSettingsSchema = z.object({
+  taxCondition: z.enum(['MONOTRIBUTO', 'RI', 'EXENTO']),
+  vatRate: z.enum(['10.5', '21', '27']).optional().nullable(),
 });
 export const ApprovalRuleSchema = z.object({
   actionCode: z.enum(['inventory.adjust', 'purchasing.order', 'payables.payment']),
@@ -69,7 +75,9 @@ export class SettingsService {
           tx.zone.findMany({ orderBy: { name: 'asc' } }),
           tx.costCenter.findMany({ orderBy: { code: 'asc' } }),
         ]);
-      return { uoms, conversions, colors, sizeScales, categories, seasons, collections, warehouses, paymentTerms, zones, costCenters };
+      const company = await tx.company.findUniqueOrThrow({ where: { id: ctx.companyId }, select: { taxCondition: true } });
+      const tax = { taxCondition: company.taxCondition, vatRate: await defaultVatRate(tx, ctx.companyId) };
+      return { uoms, conversions, colors, sizeScales, categories, seasons, collections, warehouses, paymentTerms, zones, costCenters, tax };
     });
   }
 
@@ -79,6 +87,7 @@ export class SettingsService {
       branches: await tx.branch.findMany(),
       approvalRules: await tx.approvalRule.findMany(),
       purchasingPointsOfSale: ((await tx.setting.findUnique({ where: { companyId_key: { companyId: ctx.companyId, key: PURCHASING_POS_KEY } } }))?.value as number[] | undefined) ?? [1],
+      tax: { vatRate: await defaultVatRate(tx, ctx.companyId), riVatRate: String((await tx.setting.findUnique({ where: { companyId_key: { companyId: ctx.companyId, key: VAT_RATE_KEY } } }))?.value ?? '21') },
     }));
   }
 
@@ -96,6 +105,24 @@ export class SettingsService {
       const c = await tx.company.update({ where: { id: ctx.companyId }, data: input });
       await this.audit.log(tx, ctx, { entity: 'company', entityId: c.id, action: 'update', diff: input });
       return c;
+    });
+  }
+
+  /**
+   * Condición fiscal: monotributista o exenta → todas las operaciones con IVA 0 y comprobantes C;
+   * responsable inscripta → la alícuota indicada y comprobantes A/B.
+   */
+  setTax(ctx: RequestContext, input: z.infer<typeof TaxSettingsSchema>) {
+    return this.uow.run(ctx, async (tx) => {
+      const before = await tx.company.findUniqueOrThrow({ where: { id: ctx.companyId }, select: { taxCondition: true } });
+      await tx.company.update({ where: { id: ctx.companyId }, data: { taxCondition: input.taxCondition } });
+      if (input.taxCondition === 'RI' && input.vatRate) {
+        const key = { companyId: ctx.companyId, key: VAT_RATE_KEY };
+        await tx.setting.upsert({ where: { companyId_key: key }, create: { ...key, value: input.vatRate }, update: { value: input.vatRate } });
+      }
+      const vatRate = await defaultVatRate(tx, ctx.companyId);
+      await this.audit.log(tx, ctx, { entity: 'company', entityId: ctx.companyId, action: 'update_tax', diff: { taxCondition: { from: before.taxCondition, to: input.taxCondition }, vatRate } });
+      return { taxCondition: input.taxCondition, vatRate };
     });
   }
 

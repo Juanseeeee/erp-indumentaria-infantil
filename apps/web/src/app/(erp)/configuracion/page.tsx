@@ -75,7 +75,8 @@ export default function SettingsPage() {
     queryKey: ['company'],
     queryFn: () =>
       api.get<{
-        company: { legalName: string; tradeName: string | null; cuit: string; address: string | null };
+        company: { legalName: string; tradeName: string | null; cuit: string; address: string | null; taxCondition: string };
+        tax: { vatRate: string; riVatRate: string };
         approvalRules: { actionCode: string; threshold: string; isActive: boolean }[];
         purchasingPointsOfSale: number[];
       }>('/settings/company'),
@@ -96,6 +97,7 @@ export default function SettingsPage() {
   const mCompany = useSave('/settings/company', 'put');
   const mRule = useSave('/settings/approval-rules', 'put');
   const mPos = useSave('/settings/purchasing-points-of-sale', 'put');
+  const mTax = useSave('/settings/tax', 'put');
 
   if (!md) return <Spinner />;
   const uomCode = (id: string) => md.uoms.find((u) => u.id === id)?.code;
@@ -135,6 +137,13 @@ export default function SettingsPage() {
               )}
             </form>
           </Card>
+          <TaxCard
+            key={`${company.data.company.taxCondition}-${company.data.tax.riVatRate}`}
+            taxCondition={company.data.company.taxCondition}
+            riVatRate={company.data.tax.riVatRate}
+            canEdit={can('settings.company.edit')}
+            mutation={mTax}
+          />
           <PointsOfSaleCard values={company.data.purchasingPointsOfSale} canEdit={can('settings.company.edit')} mutation={mPos} />
           <RuleCard
             tour="config-regla-ajustes"
@@ -345,6 +354,59 @@ export default function SettingsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * IVA de la empresa: monotributista o exenta → todas las operaciones con IVA 0 y comprobantes C.
+ * Responsable inscripta → la alícuota elegida y comprobantes A/B. Cambiar el IVA de una operación puntual
+ * requiere el permiso «Cambiar la alícuota de IVA».
+ */
+function TaxCard({
+  taxCondition,
+  riVatRate,
+  canEdit,
+  mutation,
+}: {
+  taxCondition: string;
+  riVatRate: string;
+  canEdit: boolean;
+  mutation: { mutate: (body: Record<string, unknown>) => void; isPending: boolean };
+}) {
+  const [cond, setCond] = useState(['RI', 'EXENTO'].includes(taxCondition) ? taxCondition : 'MONOTRIBUTO');
+  const [rate, setRate] = useState(riVatRate === '0' ? '21' : riVatRate);
+  const changed = cond !== taxCondition || (cond === 'RI' && rate !== riVatRate);
+  return (
+    <Card className="p-4" tour="config-iva">
+      <h2 className="font-medium">IVA</h2>
+      <p className="mt-1 mb-3 text-sm text-muted">
+        {cond === 'RI'
+          ? 'Responsable inscripto: los pedidos, notas y compras llevan la alícuota elegida y se emiten facturas A o B.'
+          : 'Sin IVA: todas las operaciones de la plataforma van con IVA 0 y se emiten facturas C. Si la empresa pasa a responsable inscripto, cambialo acá.'}{' '}
+        Cambiar el IVA de una operación puntual requiere el permiso «Cambiar la alícuota de IVA» (los vendedores no lo tienen).
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Condición frente al IVA" htmlFor="taxcond">
+          <Select id="taxcond" className="w-60" value={cond} disabled={!canEdit} onChange={(e) => setCond(e.target.value)}>
+            <option value="MONOTRIBUTO">Monotributo (sin IVA)</option>
+            <option value="EXENTO">Exento (sin IVA)</option>
+            <option value="RI">Responsable inscripto</option>
+          </Select>
+        </Field>
+        {cond === 'RI' && (
+          <Field label="Alícuota por defecto" htmlFor="taxrate">
+            <Select id="taxrate" className="w-32" value={rate} disabled={!canEdit} onChange={(e) => setRate(e.target.value)}>
+              {['21', '10.5', '27'].map((r) => <option key={r} value={r}>{r.replace('.', ',')} %</option>)}
+            </Select>
+          </Field>
+        )}
+        {canEdit && (
+          <Button type="button" disabled={!changed} loading={mutation.isPending} data-tour="config-iva-guardar" onClick={() => mutation.mutate({ taxCondition: cond, vatRate: cond === 'RI' ? rate : null })}>
+            Guardar
+          </Button>
+        )}
+      </div>
+    </Card>
   );
 }
 

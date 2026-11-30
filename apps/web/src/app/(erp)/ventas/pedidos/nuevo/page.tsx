@@ -8,7 +8,7 @@ import { AlertTriangle, Trash2 } from 'lucide-react';
 import { netUnitPrice, salesTotals } from '@erp/domain-sales';
 import { api, ApiError } from '@/lib/api';
 import { fmtMoney, fmtQty } from '@/lib/format';
-import { useMasterData } from '@/lib/session';
+import { VAT_RATES, useMasterData, useVat } from '@/lib/session';
 import { VariantGrid, type GridCell } from '@/components/variant-grid';
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, Textarea } from '@/components/ui';
 
@@ -44,11 +44,13 @@ interface Line {
   available: string;
 }
 
-const VAT = '21';
-
 export default function NewSalesOrderPage() {
   const router = useRouter();
   const { data: md } = useMasterData();
+  const vat = useVat();
+  /** '' = IVA de la empresa; otra alícuota solo con permiso. */
+  const [vatRate, setVatRate] = useState('');
+  const VAT = vatRate || vat.rate;
   const [customerId, setCustomerId] = useState('');
   const [priceListId, setPriceListId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
@@ -97,8 +99,8 @@ export default function NewSalesOrderPage() {
   const overStock = list.filter((l) => Number(l.qty) > Number(l.available));
   // Vista previa del servidor: descuento de cada línea (cliente, promoción o manual) y totales reales.
   const payload = useMemo(
-    () => (customerId && wh && list.length && !missingPrice.length ? { customerId, warehouseId: wh, priceListId: pl || null, lines: list.map((l) => ({ itemId: l.itemId, qty: l.qty, discountPct: discount || null })) } : null),
-    [customerId, wh, pl, discount, list, missingPrice.length],
+    () => (customerId && wh && list.length && !missingPrice.length ? { customerId, warehouseId: wh, priceListId: pl || null, vatRate: vatRate || null, lines: list.map((l) => ({ itemId: l.itemId, qty: l.qty, discountPct: discount || null })) } : null),
+    [customerId, wh, pl, vatRate, discount, list, missingPrice.length],
   );
   const [debounced, setDebounced] = useState(payload);
   useEffect(() => {
@@ -121,7 +123,7 @@ export default function NewSalesOrderPage() {
     } catch {
       return null;
     }
-  }, [preview.data, debounced, list, discount, ctx.data?.discountPct]);
+  }, [preview.data, debounced, list, discount, ctx.data?.discountPct, VAT]);
   const promos = [...new Set((preview.data?.lines ?? []).map((l) => l.promotionName).filter((x): x is string => !!x))];
 
   const save = useMutation({
@@ -135,6 +137,7 @@ export default function NewSalesOrderPage() {
           promisedAt: form.promisedAt || null,
           deliveryAddress: form.deliveryAddress || ctx.data?.deliveryAddress || null,
           notes: form.notes || null,
+          vatRate: vatRate || null,
           lines: list.map((l) => ({ itemId: l.itemId, qty: l.qty, discountPct: discount || null })),
         },
         { idempotencyKey: key.current },
@@ -224,7 +227,7 @@ export default function NewSalesOrderPage() {
                       const ps = [...new Set(Object.values(prices.data).map((p) => p.price))];
                       return ps.length ? ps.map((p) => fmtMoney(p)).join(' / ') : 'sin precio en esta lista';
                     })()}
-                    {Object.values(prices.data)[0]?.includesVat ? ' (IVA incluido)' : ' + IVA'}
+                    {VAT === '0' ? ' (sin IVA)' : Object.values(prices.data)[0]?.includesVat ? ' (IVA incluido)' : ' + IVA'}
                   </p>
                   <VariantGrid
                     sizes={matrix.data.sizes}
@@ -307,8 +310,22 @@ export default function NewSalesOrderPage() {
           <Card className="p-4 text-sm" tour="pedido-nuevo-totales">
             <dl className="grid grid-cols-2 gap-y-1">
               <dt className="text-muted">Prendas</dt><dd className="num text-right">{list.reduce((a, l) => a + Number(l.qty), 0).toLocaleString('es-AR')}</dd>
-              <dt className="text-muted">Neto</dt><dd className="num text-right">{fmtMoney(totals?.netTotal.toString() ?? '0')}</dd>
-              <dt className="text-muted">IVA</dt><dd className="num text-right">{fmtMoney(totals?.vatTotal.toString() ?? '0')}</dd>
+              {VAT !== '0' && (
+                <>
+                  <dt className="text-muted">Neto</dt><dd className="num text-right">{fmtMoney(totals?.netTotal.toString() ?? '0')}</dd>
+                  <dt className="text-muted">IVA {VAT} %</dt><dd className="num text-right">{fmtMoney(totals?.vatTotal.toString() ?? '0')}</dd>
+                </>
+              )}
+              {vat.canEdit && (
+                <>
+                  <dt className="self-center text-muted"><label htmlFor="po-vat">IVA del pedido</label></dt>
+                  <dd className="text-right">
+                    <select id="po-vat" data-tour="pedido-nuevo-iva" className="h-8 rounded-md border border-border bg-surface px-2 text-sm" value={VAT} onChange={(e) => setVatRate(e.target.value === vat.rate ? '' : e.target.value)}>
+                      {VAT_RATES.map((r) => <option key={r} value={r}>{r === '0' ? 'Sin IVA (0 %)' : `${r.replace('.', ',')} %`}</option>)}
+                    </select>
+                  </dd>
+                </>
+              )}
               <dt className="font-medium">Total</dt><dd className="num text-right text-base font-semibold">{fmtMoney(totals?.total.toString() ?? '0')}</dd>
             </dl>
             {overStock.length > 0 && (

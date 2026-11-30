@@ -8,6 +8,7 @@ import type { RequestContext } from '../common/context';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, readSetting } from '../common/common.service';
 import { businessDate } from '../common/dates';
+import { resolveVatRate } from '../common/vat';
 import { StockService } from '../inventory/stock.service';
 import { AccountsService } from '../accounts/accounts.service';
 import { AllocationsService } from '../accounts/allocations.service';
@@ -210,7 +211,7 @@ export class SalesInvoicesService {
           if (dec(l.qty).gt(left)) throw new DomainError(ErrorCodes.VALIDACION, `${il.description}: se acreditan ${l.qty} y quedan ${left.toString()} sin acreditar.`);
           return { itemId: il.itemId, description: il.description, qty: l.qty, unitPrice: il.unitPrice.toString(), discountPct: il.discountPct.toString(), vatRate: il.vatRate.toString(), relatedLineId: il.id };
         });
-        for (const c of input.concepts) lines.push({ itemId: null, description: c.description, qty: '1', unitPrice: c.net, discountPct: '0', vatRate: c.vatRate });
+        for (const c of input.concepts) lines.push({ itemId: null, description: c.description, qty: '1', unitPrice: c.net, discountPct: '0', vatRate: await resolveVatRate(tx, ctx, c.vatRate) });
         const doc = await this.createPending(
           tx,
           ctx,
@@ -250,7 +251,7 @@ export class SalesInvoicesService {
           tx,
           ctx,
           { partyId: inv.partyId, docType: salesDocType('ND', docLetter(inv.docType)), pointOfSale: inv.pointOfSale, issueDate, dueDate: issueDate, sourceType: 'DEBIT_NOTE', notes: input.reason, relatedDocumentId: inv.id },
-          input.concepts.map((c) => ({ itemId: null, description: c.description, qty: '1', unitPrice: c.net, discountPct: '0', vatRate: c.vatRate })),
+          await Promise.all(input.concepts.map(async (c) => ({ itemId: null, description: c.description, qty: '1', unitPrice: c.net, discountPct: '0', vatRate: await resolveVatRate(tx, ctx, c.vatRate) }))),
         );
         await this.audit.log(tx, ctx, { entity: 'fiscal_document', entityId: doc.id, action: 'create', diff: { docType: doc.docType, total: doc.total.toString(), invoice: docLabel(inv) }, reason: input.reason });
         return doc;

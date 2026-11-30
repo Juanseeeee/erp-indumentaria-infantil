@@ -6,6 +6,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Trash2 } from 'lucide-react';
 import { computeInvoiceTotals, dec } from '@erp/domain-core';
+import { VAT_RATES, useVat } from '@/lib/session';
 import { api, ApiError, qs } from '@/lib/api';
 import { fmtDate, fmtMoney, fmtQty, todayISO } from '@/lib/format';
 import { Button, Card, Field, Input, PageHeader, Select } from '@/components/ui';
@@ -30,6 +31,7 @@ interface Line {
 const isoDateAR = (d: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d));
 
 function NewSupplierInvoice() {
+  const vat = useVat();
   const router = useRouter();
   const params = useSearchParams();
   const [supplierId, setSupplierId] = useState(params.get('proveedor') ?? '');
@@ -83,7 +85,7 @@ function NewSupplierInvoice() {
           description: r.items.find((i) => i.id === l.itemId)?.name ?? '',
           qty: dec(l.qty).minus(l.invoicedQty).toString(),
           unitPrice: l.unitCost,
-          vatRate: '21',
+          vatRate: vat.rate,
         })),
     ]);
   };
@@ -182,8 +184,8 @@ function NewSupplierInvoice() {
                 <td className="px-3 py-2 text-right"><Input className="num ml-auto w-24 text-right" aria-label="Cantidad" value={l.qty} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: e.target.value.replace(',', '.') } : x)))} /></td>
                 <td className="px-3 py-2 text-right"><Input className="num ml-auto w-28 text-right" aria-label="Precio" value={l.unitPrice} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, unitPrice: e.target.value.replace(',', '.') } : x)))} /></td>
                 <td className="px-3 py-2 text-right">
-                  <Select aria-label="IVA" className="ml-auto w-24" value={l.vatRate} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, vatRate: e.target.value } : x)))}>
-                    {['21', '10.5', '27', '0'].map((r) => <option key={r} value={r}>{r.replace('.', ',')} %</option>)}
+                  <Select aria-label="IVA" className="ml-auto w-24" disabled={!vat.canEdit} title={vat.canEdit ? undefined : 'Solo quien tiene permiso puede cambiar el IVA'} value={l.vatRate} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, vatRate: e.target.value } : x)))}>
+                    {VAT_RATES.map((r) => <option key={r} value={r}>{r.replace('.', ',')} %</option>)}
                   </Select>
                 </td>
                 <td className="px-3 py-2"><button aria-label="Quitar" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}><Trash2 className="size-4 text-muted" /></button></td>
@@ -192,7 +194,7 @@ function NewSupplierInvoice() {
           </tbody>
         </table>
         <div className="flex items-center justify-between border-t border-border p-3">
-          <Button data-tour="cp-nuevo-linea-libre" size="sm" variant="secondary" onClick={() => setLines((ls) => [...ls, { receiptLineId: null, itemId: null, description: '', qty: '1', unitPrice: '', vatRate: '21' }])}>Agregar línea libre</Button>
+          <Button data-tour="cp-nuevo-linea-libre" size="sm" variant="secondary" onClick={() => setLines((ls) => [...ls, { receiptLineId: null, itemId: null, description: '', qty: '1', unitPrice: '', vatRate: vat.rate }])}>Agregar línea libre</Button>
           {totals && (
             <p data-tour="cp-nuevo-totales" className="num text-sm">
               Neto {fmtMoney(totals.netTotal.toFixed(2))} · IVA {fmtMoney(totals.vatTotal.toFixed(2))} · otros {fmtMoney(totals.otherTaxes.toFixed(2))} · <strong>Total {fmtMoney(totals.total.toFixed(2))}</strong>
