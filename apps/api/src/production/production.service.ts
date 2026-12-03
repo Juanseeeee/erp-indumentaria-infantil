@@ -8,6 +8,7 @@ import {
   ProductionOrderCreateInput,
   ProductionOutputCreateInput,
   ProgressReportSchema,
+  StageCorrectionSchema,
   ReturnMaterialsSchema,
   WorkshopDispatchCreateSchema,
 } from '@erp/contracts';
@@ -513,6 +514,45 @@ export class ProductionService {
           },
         });
         if (o.status === 'RELEASED') await tx.productionOrder.update({ where: { id }, data: { status: 'IN_PROGRESS' } });
+        return { ok: true };
+      },
+      { idempotent: true },
+    );
+  }
+
+  /**
+   * Corrige las cantidades de una etapa ya informada (aunque esté terminada): deja los totales indicados.
+   * Los informes son de solo inserción: la diferencia queda como un informe de corrección con su motivo.
+   * Es informativo (no mueve stock); la etapa siguiente toma las nuevas prendas OK.
+   */
+  correctStage(ctx: RequestContext, id: string, input: z.infer<typeof StageCorrectionSchema>) {
+    return this.uow.run(
+      ctx,
+      async (tx) => {
+        const o = await this.lock(tx, id);
+        this.assertActive(o);
+        const stage = o.stages.find((s) => s.stageId === input.stageId);
+        if (!stage) throw new DomainError(ErrorCodes.VALIDACION, 'La etapa no forma parte del recorrido de esta orden.');
+        if (stage.status === 'PENDING' || stage.status === 'SKIPPED') throw new DomainError(ErrorCodes.TRANSICION_INVALIDA, 'La etapa todavía no tiene avances informados: usá «Informar».');
+        if (dec(input.qtyGood).isNegative() || dec(input.qtyDefect).isNegative()) throw new DomainError(ErrorCodes.CANTIDAD_INVALIDA, 'Las cantidades no pueden ser negativas.');
+        const dGood = dec(input.qtyGood).minus(stage.completedQty.toString());
+        const dDefect = dec(input.qtyDefect).minus(stage.defectQty.toString());
+        if (dGood.isZero() && dDefect.isZero()) throw new DomainError(ErrorCodes.VALIDACION, 'Las cantidades son las mismas que ya estaban informadas.');
+        await tx.productionReport.create({
+          data: {
+            companyId: ctx.companyId, orderId: id, stageId: input.stageId, qtyGood: dGood.toString(), qtyDefect: dDefect.toString(),
+            defectReasonId: dDefect.gt(0) ? (input.defectReasonId ?? null) : null, notes: `Corrección: ${input.reason}`, reportedBy: ctx.userId,
+          },
+        });
+        await tx.productionOrderStage.update({ where: { id: stage.id }, data: { completedQty: input.qtyGood, defectQty: input.qtyDefect } });
+        await this.audit.log(tx, ctx, {
+          entity: 'production_order', entityId: id, action: 'correct_stage', reason: input.reason,
+          diff: {
+            stageId: input.stageId,
+            qtyGood: { from: stage.completedQty.toString(), to: input.qtyGood },
+            qtyDefect: { from: stage.defectQty.toString(), to: input.qtyDefect },
+          },
+        });
         return { ok: true };
       },
       { idempotent: true },

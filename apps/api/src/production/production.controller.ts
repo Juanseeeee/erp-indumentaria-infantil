@@ -10,6 +10,7 @@ import {
   ProductionOutputCreateSchema,
   ProductionStageSchema,
   ProgressReportSchema,
+  StageCorrectionSchema,
   ReturnMaterialsSchema,
   TechSheetVersionSaveInput,
   TechSheetVersionSaveSchema,
@@ -191,6 +192,13 @@ export class ProductionController {
   @RequirePermissions('production.report')
   report(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ProgressReportSchema)) b: z.infer<typeof ProgressReportSchema>) {
     return this.production.report(ctx, id, b);
+  }
+
+  /** Corregir las prendas OK / con falla de una etapa ya informada (también terminada). */
+  @Post('orders/:id/stages/correct')
+  @RequirePermissions('production.report')
+  correctStage(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(StageCorrectionSchema)) b: z.infer<typeof StageCorrectionSchema>) {
+    return this.production.correctStage(ctx, id, b);
   }
 
   @Post('orders/:id/output')

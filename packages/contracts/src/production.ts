@@ -175,6 +175,15 @@ export const WorkshopDispatchCreateSchema = z.object({
   materials: z.array(z.object({ materialItemId: zUuid(), qty: positiveQty(), lotCode: z.string().trim().max(60).optional().nullable() })).default([]),
 });
 
+/** Corrección de una etapa ya informada: cantidades finales (no deltas) y motivo obligatorio. */
+export const StageCorrectionSchema = z.object({
+  stageId: zUuid(),
+  qtyGood: zQty(),
+  qtyDefect: zQty().default('0'),
+  defectReasonId: zUuid().optional().nullable(),
+  reason: z.string().trim().min(3, 'Indicá el motivo de la corrección').max(300),
+});
+
 export const ProgressReportSchema = z.object({
   stageId: zUuid(),
   qtyGood: zQty(),

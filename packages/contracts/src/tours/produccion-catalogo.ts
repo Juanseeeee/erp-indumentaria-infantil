@@ -520,6 +520,42 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
     ],
   },
 
+  {
+    id: 'produccion-corregir-etapa',
+    area: 'Producción',
+    title: 'Corregir una etapa mal informada',
+    description: 'Cambiar las prendas OK y con falla de una etapa, aunque ya esté terminada.',
+    permissions: ['production.report'],
+    keywords: ['corregir etapa', 'me equivoque', 'error en etapa', 'editar etapa', 'modificar prendas ok', 'etapa terminada mal', 'volver atras etapa', 'corregir fallas', 'deshacer etapa'],
+    steps: [
+      ...abrirOrden('Tocá la orden.'),
+      {
+        route: '/produccion/ordenes/*',
+        target: 'op-tab-etapas',
+        title: 'Pestaña «Etapas»',
+        body: 'Tocá «Etapas».',
+      },
+      {
+        route: '/produccion/ordenes/*',
+        target: 'op-etapas-corregir',
+        title: 'Corregir',
+        body: 'En la etapa con el error tocá «Corregir» (aparece cuando la etapa tiene avances informados, aunque esté terminada).',
+      },
+      {
+        route: '/produccion/ordenes/*',
+        target: 'op-etapas-correccion',
+        title: 'Cantidades correctas y motivo',
+        body: 'Cargá el total correcto de «Prendas OK» y «Con falla» (no la diferencia) y el «Motivo de la corrección». La etapa siguiente pasa a recibir las nuevas OK.',
+      },
+      {
+        route: '/produccion/ordenes/*',
+        target: 'op-etapas-corregir-confirmar',
+        title: 'Guardar',
+        body: 'Tocá «Guardar corrección». Queda registrado quién corrigió, qué cambió y por qué.',
+      },
+    ],
+  },
+
   // ───────────────────────────── Talleres ─────────────────────────────
   {
     id: 'produccion-enviar-taller',

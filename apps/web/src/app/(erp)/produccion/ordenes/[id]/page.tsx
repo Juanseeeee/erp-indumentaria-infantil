@@ -360,6 +360,7 @@ function MaterialsTab({ o, active, onDone }: { o: Detail; active: boolean; onDon
 function StagesTab({ o, active, reasons, onDone }: { o: Detail; active: boolean; reasons: { id: string; name: string }[]; onDone: () => void }) {
   const can = useCan();
   const [editing, setEditing] = useState<string | null>(null);
+  const [correcting, setCorrecting] = useState<string | null>(null);
   const planned = o.lines.reduce((a, l) => a + Number(l.plannedQty), 0);
   const incoming = (i: number) => (i === 0 ? planned : Number(o.stages[i - 1]!.completedQty));
   const firstOpen = o.stages.findIndex((s) => s.status === 'PENDING' || s.status === 'IN_PROGRESS');
@@ -383,6 +384,9 @@ function StagesTab({ o, active, reasons, onDone }: { o: Detail; active: boolean;
                       {i === 0 ? `Planificadas ${planned}` : `Llegan ${incoming(i)} OK de ${o.stages[i - 1]!.stage?.name}`}
                       {s.workshop && ` · Taller: ${s.workshop.legalName}`}
                     </span>
+                    {informed > incoming(i) && (
+                      <span className="block text-xs text-warning">Tiene más prendas informadas ({informed}) que las que le llegan: corregila.</span>
+                    )}
                   </span>
                 </span>
                 <span className="flex items-center gap-3">
@@ -393,6 +397,11 @@ function StagesTab({ o, active, reasons, onDone }: { o: Detail; active: boolean;
                     </span>
                   )}
                   <Badge tone={tone}>{l}</Badge>
+                  {canReport && informed > 0 && (
+                    <Button data-tour="op-etapas-corregir" size="sm" variant="ghost" onClick={() => setCorrecting(s.stageId)} title="Corregir las prendas OK y con falla informadas">
+                      Corregir
+                    </Button>
+                  )}
                   {canReport && open && (
                     <Button data-tour="op-etapas-boton" size="sm" variant={i === firstOpen ? 'primary' : 'secondary'} onClick={() => setEditing(s.stageId)}>
                       {s.status === 'PENDING' && i === firstOpen ? 'Terminar etapa' : 'Informar'}
@@ -410,6 +419,24 @@ function StagesTab({ o, active, reasons, onDone }: { o: Detail; active: boolean;
           Tocá «Terminar etapa» cuando una etapa se completa: se precarga con lo que llegó de la anterior. Si hubo fallas, cargalas ahí y la etapa siguiente arranca con las prendas OK.
         </p>
       )}
+      {correcting && (() => {
+        const ci = o.stages.findIndex((st) => st.stageId === correcting);
+        if (ci < 0) return null;
+        return (
+          <StageCorrectModal
+            o={o}
+            stage={o.stages[ci]!}
+            incoming={incoming(ci)}
+            nextName={o.stages[ci + 1]?.stage?.name ?? null}
+            reasons={reasons}
+            onClose={() => setCorrecting(null)}
+            onDone={() => {
+              setCorrecting(null);
+              onDone();
+            }}
+          />
+        );
+      })()}
       {editing && idx >= 0 && (
         <StageReportModal
           o={o}
@@ -426,6 +453,76 @@ function StagesTab({ o, active, reasons, onDone }: { o: Detail; active: boolean;
         />
       )}
     </div>
+  );
+}
+
+/** Corregir una etapa ya informada (aunque esté terminada): se cargan las cantidades correctas y el motivo. */
+function StageCorrectModal({
+  o,
+  stage,
+  incoming,
+  nextName,
+  reasons,
+  onClose,
+  onDone,
+}: {
+  o: Detail;
+  stage: Detail['stages'][number];
+  incoming: number;
+  nextName: string | null;
+  reasons: { id: string; name: string }[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [good, setGood] = useState(String(Number(stage.completedQty)));
+  const [defect, setDefect] = useState(String(Number(stage.defectQty)));
+  const [defectReason, setDefectReason] = useState('');
+  const [why, setWhy] = useState('');
+  const correct = useAction(`/production/orders/${o.id}/stages/correct`, onDone, 'Etapa corregida.');
+  const g = Number(good) || 0;
+  const d = Number(defect) || 0;
+  const moreDefects = d > Number(stage.defectQty);
+  const unchanged = g === Number(stage.completedQty) && d === Number(stage.defectQty);
+  return (
+    <Modal open title={`Corregir ${stage.stage?.name ?? 'etapa'}`} onClose={onClose} tour="op-etapas-correccion">
+      <div className="flex flex-col gap-3 text-sm">
+        <p className="rounded-md bg-surface-2 px-3 py-2">
+          Informado: <strong>{fmtQty(stage.completedQty)} OK</strong>{!isZero(stage.defectQty) && <> y <strong>{fmtQty(stage.defectQty)} con falla</strong></>}. Le llegaron {incoming}.
+          Cargá las cantidades <strong>correctas</strong> (el total, no la diferencia).
+        </p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Prendas OK" htmlFor="cgood"><Input id="cgood" inputMode="numeric" autoFocus value={good} onChange={(e) => setGood(e.target.value.replace(/\D/g, ''))} /></Field>
+          <Field label="Con falla" htmlFor="cdefect"><Input id="cdefect" inputMode="numeric" value={defect} onChange={(e) => setDefect(e.target.value.replace(/\D/g, ''))} /></Field>
+        </div>
+        {moreDefects && reasons.length > 0 && (
+          <Field label="Motivo de la falla" htmlFor="creason">
+            <Select id="creason" value={defectReason} onChange={(e) => setDefectReason(e.target.value)}>
+              <option value="">Elegí…</option>
+              {reasons.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </Select>
+          </Field>
+        )}
+        <Field label="Motivo de la corrección" htmlFor="cwhy" hint="Queda registrado en la auditoría.">
+          <Input id="cwhy" placeholder="Ej.: me equivoqué al cargar las fallas" value={why} onChange={(e) => setWhy(e.target.value)} />
+        </Field>
+        <p className={cn('num text-xs', g + d > incoming ? 'text-warning' : 'text-muted')}>
+          {g} OK + {d} con falla = {g + d} de {incoming} que llegaron.
+          {g + d > incoming && ' Es más de lo que llegó: revisá las cantidades.'}
+          {nextName && ` «${nextName}» pasa a recibir ${g} prendas OK.`}
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>Cancelar</Button>
+          <Button
+            data-tour="op-etapas-corregir-confirmar"
+            disabled={unchanged || why.trim().length < 3 || (moreDefects && reasons.length > 0 && !defectReason)}
+            loading={correct.isPending}
+            onClick={() => correct.mutate({ stageId: stage.stageId, qtyGood: String(g), qtyDefect: String(d), defectReasonId: moreDefects ? defectReason || null : null, reason: why.trim() })}
+          >
+            Guardar corrección
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

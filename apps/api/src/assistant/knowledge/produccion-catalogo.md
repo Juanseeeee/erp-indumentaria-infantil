@@ -267,6 +267,7 @@ Con permiso `production.report` y la orden activa, cada etapa abierta tiene un b
 4. Debajo, el control: «X OK + Y con falla = Z de N por informar» (avisa si es más de lo que llegó o si quedan sin informar).
 5. Casilla «Terminar la etapa» (viene marcada; desmarcala para un avance parcial) → botón «Terminar etapa» o «Informar avance». Avisos «<Etapa> terminada.» o «Avance informado.»
 - El avance es informativo: no mueve stock ni ingresa prendas. Las prendas entran al stock solo con el ingreso de calidad.
+- **Corregir una etapa** (si te equivocaste, aunque ya esté terminada): botón «Corregir» en la etapa (aparece cuando tiene avances informados; permiso `production.report`, orden activa). Cargá las cantidades **correctas** de «Prendas OK» y «Con falla» (el total, no la diferencia), el «Motivo de la falla» si aumentan las fallas y el «Motivo de la corrección» (obligatorio, queda en la auditoría) → «Guardar corrección». Aviso «Etapa corregida.» La etapa siguiente pasa a recibir las nuevas OK. No mueve stock; si ya se registró el ingreso de calidad, eso no cambia. Error si no cambiaste nada: «Las cantidades son las mismas que ya estaban informadas.»
 
 ### Cómo informar avance desde «Mis tareas» (operarios)
 - **Ruta**: `/produccion/tareas` (menú Producción → «Mis tareas»). **Permiso**: `production.report`. Pensada para celular; se actualiza sola cada minuto.

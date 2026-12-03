@@ -172,6 +172,15 @@ describe('Flujo A: falta tela → compra → recepción → factura → producci
 
     // 7. Avance de corte y 8. ingreso con control de calidad (9 aprobadas + 1 descarte en RN rosa).
     await admin.post(`/production/orders/${op}/report`, { stageId: ids.stages.CORTE, qtyGood: '20', finishStage: true }).expect(201);
+    // Error al informar: la etapa terminada se corrige (queda el informe de corrección y la auditoría).
+    const fix = { stageId: ids.stages.CORTE, qtyGood: '18', qtyDefect: '2', reason: 'Se cargaron mal las fallas' };
+    await admin.post(`/production/orders/${op}/stages/correct`, { ...fix, reason: '' }).expect(400);
+    await admin.post(`/production/orders/${op}/stages/correct`, fix).expect(201);
+    await admin.post(`/production/orders/${op}/stages/correct`, fix).expect(422);
+    const corte = (await admin.get(`/production/orders/${op}`).expect(200)).body.stages.find((s: { stageId: string }) => s.stageId === ids.stages.CORTE);
+    expect([corte.status, corte.completedQty, corte.defectQty]).toEqual(['DONE', '18', '2']);
+    const reports = await owner.productionReport.findMany({ where: { orderId: op, stageId: ids.stages.CORTE }, orderBy: { reportedAt: 'asc' } });
+    expect(reports.map((r) => [r.qtyGood.toString(), r.qtyDefect.toString()])).toEqual([['20', '0'], ['-2', '2']]);
     await admin
       .post(`/production/orders/${op}/output`, {
         lines: [
