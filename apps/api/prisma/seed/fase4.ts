@@ -11,7 +11,7 @@ import { TreasuryService } from '../../src/treasury/treasury.service';
 
 const OPENING_CONCEPT = 'Saldo inicial (migración desde SISAGO)';
 /** Saldos de apertura de las cuentas demo, como los traería la migración. */
-const OPENING_BALANCES: Record<string, string> = { 'Banco Provincia cta. cte.': '4850000', 'Mercado Pago': '312400' };
+const OPENING_BALANCES: Record<string, string> = { 'Banco Provincia cta. cte.': '9500000', 'Mercado Pago': '650000', 'Caja principal': '380000' };
 
 const COST_CENTERS = [
   ['ADM', 'Administración'],
@@ -50,10 +50,10 @@ export async function seedFase4(app: INestApplicationContext, owner: PrismaClien
   if (!bank) return;
   const expenses = app.get(ExpensesService);
   const demo: [string, string, string, string, string | null][] = [
-    ['Fletes y envíos', 'LOG', 'Envío a cliente mayorista (Rosario)', '18500', 'Remito transporte 0003-00004521'],
-    ['Servicios (luz, gas, internet)', 'PRO', 'Energía eléctrica planta (octubre)', '96400', 'Factura Edenor B 0021-00877340'],
-    ['Alquiler', 'ADM', 'Alquiler oficina y depósito', '450000', null],
-    ['Publicidad', 'COM', 'Campaña redes sociales temporada PV', '120000', null],
+    ['Fletes y envíos', 'LOG', 'Envío a cliente mayorista (Rosario)', '32000', 'Remito transporte 0003-00004521'],
+    ['Servicios (luz, gas, internet)', 'PRO', 'Energía eléctrica taller (octubre)', '185000', 'Factura Edenor B 0021-00877340'],
+    ['Alquiler', 'ADM', 'Alquiler taller y depósito', '850000', null],
+    ['Publicidad', 'COM', 'Campaña redes sociales temporada PV', '250000', null],
   ];
   for (const [category, center, description, amount, documentReference] of demo) {
     await expenses.create(ctx, { categoryId: categories[category]!, costCenterId: centers[center]!, cashAccountId: bank.id, description, amount, documentReference, supplierId: null });
@@ -77,9 +77,9 @@ async function seedRecurringAndApprovals(app: INestApplicationContext, owner: Pr
   const expenses = app.get(ExpensesService);
   // El alquiler de octubre ya está cargado como gasto suelto: la plantilla arranca en noviembre.
   const demo: [string, string, string, string, number, string][] = [
-    ['Alquiler oficina y depósito', 'Alquiler', 'ADM', '450000', 10, '2026-11-01'],
-    ['Energía eléctrica planta', 'Servicios (luz, gas, internet)', 'PRO', '96000', 18, '2026-10-01'],
-    ['Internet y telefonía', 'Servicios (luz, gas, internet)', 'ADM', '38500', 5, '2026-10-01'],
+    ['Alquiler taller y depósito', 'Alquiler', 'ADM', '850000', 10, '2026-11-01'],
+    ['Energía eléctrica taller', 'Servicios (luz, gas, internet)', 'PRO', '185000', 18, '2026-10-01'],
+    ['Internet y telefonía', 'Servicios (luz, gas, internet)', 'ADM', '62000', 5, '2026-10-01'],
   ];
   for (const [name, cat, cc, amount, dayOfMonth, startsOn] of demo) {
     const [c, k] = await Promise.all([category(cat), center(cc)]);

@@ -54,7 +54,8 @@ async function seedPlatform(owner: PrismaClient) {
       legalName: 'Ositos Algodón SRL',
       tradeName: 'Ositos',
       cuit: COMPANY_CUIT,
-      taxCondition: 'RI',
+      // Demo del cliente: SEED_TAX_CONDITION=MONOTRIBUTO (IVA 0, facturas C). Por defecto RI (lo usan las pruebas).
+      taxCondition: process.env.SEED_TAX_CONDITION === 'MONOTRIBUTO' ? 'MONOTRIBUTO' : 'RI',
       address: 'Av. Siempreviva 742, Villa Crespo, CABA',
     },
     update: {},
@@ -206,7 +207,7 @@ async function main() {
       taxCondition: 'RI',
       roles: ['CUSTOMER'],
       address: { street: 'Calle Falsa 123', city: 'CABA', province: 'Buenos Aires', zip: null },
-      customer: { creditLimit: '2500000', discountPct: '5', paymentTermId: t30.id, zoneId: zonaCaba.id },
+      customer: { creditLimit: '4000000', discountPct: '5', paymentTermId: t30.id, zoneId: zonaCaba.id },
       tradeName: null,
       email: null,
       phone: null,
@@ -219,7 +220,7 @@ async function main() {
     taxId: '27300000067',
     taxCondition: 'MONOTRIBUTO',
     roles: ['CUSTOMER'],
-    customer: { creditLimit: '400000', discountPct: '0' },
+    customer: { creditLimit: '600000', discountPct: '0' },
     tradeName: 'Mimitos',
     email: null,
     phone: null,
@@ -303,24 +304,24 @@ async function main() {
       colorId: color[code]!,
       minStock: '150',
     });
-    materialStock.push({ id, qty: code === 'CEL' ? '95' : '320', cost: '4850', lot: `P-${code}-0927` });
+    materialStock.push({ id, qty: code === 'CEL' ? '95' : '320', cost: '7200', lot: `P-${code}-0927` });
   }
   const frisa = await mat('TELA-FRISA-GRI', 'Frisa invisible gris melange', 'm', 'Telas', telaSup, {
     trackLots: true, fabricWidthCm: '170', composition: '80% algodón 20% poliéster', weightGsm: '280', colorId: color.GRI!, minStock: '80',
   });
-  materialStock.push({ id: frisa, qty: '140', cost: '6200', lot: 'P-GRI-1027' });
+  materialStock.push({ id: frisa, qty: '140', cost: '9800', lot: 'P-GRI-1027' });
   const rib = await mat('TELA-RIB-BLA', 'Rib 1x1 blanco (puños)', 'm', 'Telas', telaSup, { colorId: color.BLA!, minStock: '40' });
-  materialStock.push({ id: rib, qty: '60', cost: '3900' });
+  materialStock.push({ id: rib, qty: '60', cost: '6300' });
 
   const avios: [string, string, string, string, string, string, string][] = [
-    ['AVIO-BROCHE-PRESION', 'Broche a presión plástico blanco', 'un', 'Avíos', 'Avíos y Botones Once SRL', '12000', '18.5'],
-    ['AVIO-ETIQ-MARCA', 'Etiqueta bordada de marca', 'un', 'Avíos', 'Avíos y Botones Once SRL', '3500', '42'],
-    ['AVIO-ETIQ-TALLE', 'Etiqueta de talle (set)', 'un', 'Avíos', 'Avíos y Botones Once SRL', '4200', '9.8'],
-    ['AVIO-ELASTICO-15', 'Elástico 15 mm', 'm', 'Avíos', 'Avíos y Botones Once SRL', '800', '210'],
-    ['HILO-POLI-BLA', 'Hilo poliéster 40/2 blanco', 'cono', 'Hilos', 'Hilados Patagonia SA', '45', '3200'],
-    ['HILO-POLI-ROS', 'Hilo poliéster 40/2 rosa', 'cono', 'Hilos', 'Hilados Patagonia SA', '6', '3200'],
-    ['PACK-BOLSA-CHICA', 'Bolsa polietileno con cierre 20x25', 'un', 'Packaging', 'Packaging Feliz SRL', '2500', '35'],
-    ['PACK-CAJA-REGALO', 'Caja regalo ajuar', 'un', 'Packaging', 'Packaging Feliz SRL', '120', '890'],
+    ['AVIO-BROCHE-PRESION', 'Broche a presión plástico blanco', 'un', 'Avíos', 'Avíos y Botones Once SRL', '12000', '32'],
+    ['AVIO-ETIQ-MARCA', 'Etiqueta bordada de marca', 'un', 'Avíos', 'Avíos y Botones Once SRL', '3500', '65'],
+    ['AVIO-ETIQ-TALLE', 'Etiqueta de talle (set)', 'un', 'Avíos', 'Avíos y Botones Once SRL', '4200', '16'],
+    ['AVIO-ELASTICO-15', 'Elástico 15 mm', 'm', 'Avíos', 'Avíos y Botones Once SRL', '800', '380'],
+    ['HILO-POLI-BLA', 'Hilo poliéster 40/2 blanco', 'cono', 'Hilos', 'Hilados Patagonia SA', '45', '5200'],
+    ['HILO-POLI-ROS', 'Hilo poliéster 40/2 rosa', 'cono', 'Hilos', 'Hilados Patagonia SA', '6', '5200'],
+    ['PACK-BOLSA-CHICA', 'Bolsa polietileno con cierre 20x25', 'un', 'Packaging', 'Packaging Feliz SRL', '2500', '55'],
+    ['PACK-CAJA-REGALO', 'Caja regalo ajuar', 'un', 'Packaging', 'Packaging Feliz SRL', '120', '1450'],
   ];
   for (const [sku, name, u, category, sup, qty, cost] of avios) {
     const id = await mat(sku, name, u, category, sup, { minStock: sku === 'HILO-POLI-ROS' ? '10' : null });
@@ -368,12 +369,18 @@ async function main() {
   const variantLines: { itemId: string; qty: string; unitCost: string }[] = [];
   let seed = 7;
   const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
-  for (const pid of productIds) {
+  // Costo de cada prenda en stock inicial: materiales según ficha + taller, a precios de fin de 2026 (±5 %).
+  const UNIT_COST: Record<string, number> = {
+    'BODY-ML': 7200, 'BODY-MC': 6300, 'ENT-OSITO': 12000, 'ENT-ZORRO': 14500,
+    'PANT-RIB': 5200, 'CONJ-BOSQUE': 21000, 'BABERO-X3': 4500, 'GORRO-NUDO': 3600,
+  };
+  for (const [pi, pid] of productIds.entries()) {
+    const baseCost = UNIT_COST[products[pi]!.code] ?? 6000;
     const matrix = await catalog.matrix(ctx, pid);
     for (const cell of matrix.cells) {
       const qty = Math.floor(rnd() * 60);
       if (qty < 4) continue; // algunas variantes sin stock (para ver alertas y faltantes)
-      variantLines.push({ itemId: cell.itemId, qty: String(qty), unitCost: String(4200 + Math.floor(rnd() * 30) * 100) });
+      variantLines.push({ itemId: cell.itemId, qty: String(qty), unitCost: String(Math.round((baseCost * (0.95 + rnd() * 0.1)) / 10) * 10) });
     }
   }
   await stockDocs.create(ctx, {

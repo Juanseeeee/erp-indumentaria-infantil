@@ -17,14 +17,14 @@ import { CatalogService } from '../../src/catalog/catalog.service';
 import { dec, roundMoney } from '@erp/domain-core';
 
 const PRICES: Record<string, string> = {
-  'BODY-ML': '9800',
-  'BODY-MC': '8600',
-  'ENT-OSITO': '18500',
-  'ENT-ZORRO': '21900',
-  'PANT-RIB': '7900',
-  'CONJ-BOSQUE': '32500',
-  'BABERO-X3': '6400',
-  'GORRO-NUDO': '4900',
+  'BODY-ML': '15900',
+  'BODY-MC': '13900',
+  'ENT-OSITO': '26900',
+  'ENT-ZORRO': '31500',
+  'PANT-RIB': '11500',
+  'CONJ-BOSQUE': '44900',
+  'BABERO-X3': '9800',
+  'GORRO-NUDO': '7900',
 };
 
 export async function seedFase3(app: INestApplicationContext, owner: PrismaClient, ctx: RequestContext) {
@@ -57,7 +57,7 @@ export async function seedFase3(app: INestApplicationContext, owner: PrismaClien
 
   // ─── Vendedora con comisión del 3 % sobre lo cobrado ───
   const vendedora = await owner.user.findUniqueOrThrow({ where: { email: 'ventas@ositos.demo' } });
-  await commissions.upsertRep(ctx, { userId: vendedora.id, commissionPct: '3', isActive: true });
+  await commissions.upsertRep(ctx, { userId: vendedora.id, commissionPct: '10', isActive: true });
   const customers = await owner.party.findMany({ where: { companyId, roles: { some: { role: 'CUSTOMER' } } }, orderBy: { code: 'asc' } });
   for (const [i, c] of customers.entries()) {
     await owner.customerProfile.update({ where: { partyId: c.id }, data: { priceListId: mayorista.id, sellerUserId: i < 4 ? vendedora.id : null } });

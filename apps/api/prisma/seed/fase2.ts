@@ -96,8 +96,8 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
   const rosa = await party('Taller de Costura Rosa Benítez');
   const ramirez = await party('Taller Confecciones Ramírez');
   const rates: [string, string, string][] = [
-    [rosa, 'BODY-ML', '1800'], [rosa, 'BODY-MC', '1500'], [rosa, 'ENT-OSITO', '3200'],
-    [ramirez, 'BODY-ML', '1750'], [ramirez, 'PANT-RIB', '1400'], [ramirez, 'ENT-OSITO', '3350'],
+    [rosa, 'BODY-ML', '2600'], [rosa, 'BODY-MC', '2200'], [rosa, 'ENT-OSITO', '4800'],
+    [ramirez, 'BODY-ML', '2500'], [ramirez, 'PANT-RIB', '2000'], [ramirez, 'ENT-OSITO', '4950'],
   ];
   for (const [w, code, price] of rates) {
     await config.createRate(ctx, { workshopId: w, productId: (await byCode(code)).id, price, validFrom: new Date('2026-09-01') });
@@ -172,14 +172,14 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
   await purchasing.createOrder(ctx, {
     supplierId: textil, warehouseId: MP, expectedAt: days(3), notes: `Para ${op4.number ?? 'OP'}`,
     requestLineIds: telaCel ? [telaCel.id] : [],
-    lines: [{ itemId: tela.CEL, qty: '200', unitPrice: '4950', vatRate: '21' }],
+    lines: [{ itemId: tela.CEL, qty: '200', unitPrice: '7350', vatRate: process.env.SEED_TAX_CONDITION === 'MONOTRIBUTO' ? '0' : '21' }],
   });
 
   // Compra de avíos recibida y facturada (genera deuda con el proveedor).
   const avios = await party('Avíos y Botones Once SRL');
   const po = await purchasing.createOrder(ctx, {
     supplierId: avios, warehouseId: MP, expectedAt: days(-5), notes: null,
-    lines: [{ itemId: broche, qty: '5000', unitPrice: '19', vatRate: '21' }, { itemId: etiq, qty: '2000', unitPrice: '41', vatRate: '21' }],
+    lines: [{ itemId: broche, qty: '5000', unitPrice: '33', vatRate: process.env.SEED_TAX_CONDITION === 'MONOTRIBUTO' ? '0' : '21' }, { itemId: etiq, qty: '2000', unitPrice: '66', vatRate: process.env.SEED_TAX_CONDITION === 'MONOTRIBUTO' ? '0' : '21' }],
   });
   const rec = await purchasing.createReceipt(ctx, {
     supplierId: avios, warehouseId: MP, purchaseOrderId: po.id, supplierDeliveryNote: '0004-00012877', notes: null,
@@ -189,7 +189,7 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
     supplierId: avios, docType: 'FA', pointOfSale: 4, number: 9921, issueDate: days(-4), dueDate: days(26), otherTaxes: '2150', notes: null,
     lines: rec.lines.map((l) => ({
       receiptLineId: l.id, itemId: l.itemId, description: l.itemId === broche ? 'Broches a presión' : 'Etiquetas bordadas',
-      qty: l.qty.toString(), unitPrice: l.unitCost.toString(), vatRate: '21',
+      qty: l.qty.toString(), unitPrice: l.unitCost.toString(), vatRate: process.env.SEED_TAX_CONDITION === 'MONOTRIBUTO' ? '0' : '21',
     })),
   });
 

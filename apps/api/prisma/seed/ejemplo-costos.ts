@@ -73,8 +73,8 @@ async function main() {
   });
   await sheets.activate(ctx, gorro.id);
 
-  // ─── 2. Tarifa del taller: $1.100 por gorrito terminado ───
-  await config.createRate(ctx, { workshopId: rosa, productId: gorro.id, price: '1100', validFrom: new Date(businessDate(-1)) });
+  // ─── 2. Tarifa del taller: $1.600 por gorrito terminado ───
+  await config.createRate(ctx, { workshopId: rosa, productId: gorro.id, price: '1600', validFrom: new Date(businessDate(-1)) });
 
   // ─── 3. Orden de producción de 60 gorritos ───
   const variants = await owner.productVariant.findMany({ where: { productId: gorro.id }, include: { item: true } });
