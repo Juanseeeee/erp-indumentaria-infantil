@@ -325,11 +325,11 @@ export class ReportsCenterService {
     const r = await this.profitability.report(ctx, { from: String(p.from), to: String(p.to), groupBy: p.groupBy as 'product' });
     const title = { product: 'Modelo', category: 'Categoría', customer: 'Cliente', order: 'Pedido', seller: 'Vendedor' }[String(p.groupBy)] ?? 'Detalle';
     return {
-      columns: [col('label', title), col('sub', 'Detalle'), col('units', 'Unidades', 'qty'), col('net', 'Vendido neto', 'money'), col('cost', 'Costo', 'money'), col('margin', 'Margen bruto estimado', 'money'), col('marginPct', 'Margen %', 'pct')],
-      rows: r.rows.map((x) => ({ label: x.label, sub: x.sub, units: x.units, net: x.net, cost: x.cost, margin: x.margin, marginPct: x.marginPct })),
-      totals: { label: 'Total', units: r.totals.units, net: r.totals.net, cost: r.totals.cost, margin: r.totals.margin, marginPct: r.totals.marginPct },
+      columns: [col('label', title), col('sub', 'Detalle'), col('units', 'Unidades', 'qty'), col('net', 'Vendido neto', 'money'), col('cost', 'Costo', 'money'), col('commission', 'Comisión vendedor', 'money'), col('margin', 'Margen bruto estimado', 'money'), col('marginPct', 'Margen %', 'pct')],
+      rows: r.rows.map((x) => ({ label: x.label, sub: x.sub, units: x.units, net: x.net, cost: x.cost, commission: x.commission, margin: x.margin, marginPct: x.marginPct })),
+      totals: { label: 'Total', units: r.totals.units, net: r.totals.net, cost: r.totals.cost, commission: r.totals.commission, margin: r.totals.margin, marginPct: r.totals.marginPct },
       notes: [
-        'Margen bruto estimado: vendido neto menos el costo de salida de los remitos. No descuenta gastos, comisiones ni impuestos; no es el resultado contable.',
+        'Margen bruto estimado: vendido neto menos el costo de salida de los remitos y la comisión de los vendedores. No descuenta gastos ni impuestos; no es el resultado contable.',
         ...(D(r.totals.uncostedUnits).gt(0) ? [`${r.totals.uncostedUnits} unidades vendidas no tienen costo cargado: el margen está sobreestimado.`] : []),
       ],
     };

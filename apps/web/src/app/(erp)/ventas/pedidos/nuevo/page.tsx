@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, Trash2 } from 'lucide-react';
+import { AlertTriangle, History, Pencil, Trash2 } from 'lucide-react';
 import { netUnitPrice, salesTotals } from '@erp/domain-sales';
 import { api, ApiError } from '@/lib/api';
 import { fmtMoney, fmtQty } from '@/lib/format';
@@ -42,7 +42,20 @@ interface Line {
   price: string | null;
   includesVat: boolean;
   available: string;
+  productId: string;
 }
+
+/** Título de cada paso del pedido (1 cliente, 2 prendas, 3 revisar). */
+function StepTitle({ n, title, hint }: { n: number; title: string; hint?: string }) {
+  return (
+    <div className="mb-3 flex items-baseline gap-2">
+      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold text-accent-text">{n}</span>
+      <h2 className="font-medium">{title}</h2>
+      {hint && <span className="text-sm text-muted">{hint}</span>}
+    </div>
+  );
+}
+const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export default function NewSalesOrderPage() {
   const router = useRouter();
@@ -59,6 +72,9 @@ export default function NewSalesOrderPage() {
   const [form, setForm] = useState({ promisedAt: '', deliveryAddress: '', notes: '' });
   const [lines, setLines] = useState<Record<string, Line>>({});
   const [curve, setCurve] = useState('');
+  const [customerQ, setCustomerQ] = useState('');
+  const [productQ, setProductQ] = useState('');
+  const [repeating, setRepeating] = useState(false);
   const key = useRef(crypto.randomUUID());
 
   const customers = useQuery({ queryKey: ['parties', 'customers-select'], queryFn: () => api.get<{ rows: { id: string; legalName: string }[] }>('/parties?role=CUSTOMER&pageSize=200') });
@@ -77,6 +93,12 @@ export default function NewSalesOrderPage() {
     queryFn: () => api.get<Matrix>(`/catalog/products/${productId}/matrix?warehouseId=${wh}`),
     enabled: !!productId && !!wh,
   });
+  const lastOrder = useQuery({
+    queryKey: ['orders', 'last-of', customerId],
+    queryFn: () => api.get<{ rows: { id: string; number: string; orderDate: string; status: string; units: string }[] }>(`/sales/orders?customerId=${customerId}&pageSize=5`),
+    enabled: !!customerId,
+    select: (r) => r.rows.find((o) => o.status !== 'CANCELLED' && o.status !== 'DRAFT') ?? null,
+  });
   const prices = useQuery({
     queryKey: ['product-prices', pl, productId],
     queryFn: () => api.get<Record<string, { price: string; includesVat: boolean }>>(`/sales/price-lists/${pl}/products/${productId}`),
@@ -89,7 +111,7 @@ export default function NewSalesOrderPage() {
     setLines((ls) => {
       const next = { ...ls };
       if (!qty || Number(qty) === 0) delete next[cell.itemId];
-      else next[cell.itemId] = { itemId: cell.itemId, sku: cell.sku, product: matrix.data!.product.name, qty, price: p?.price ?? null, includesVat: p?.includesVat ?? false, available: cell.available };
+      else next[cell.itemId] = { itemId: cell.itemId, sku: cell.sku, product: matrix.data!.product.name, productId: matrix.data!.product.id, qty, price: p?.price ?? null, includesVat: p?.includesVat ?? false, available: cell.available };
       return next;
     });
   };
@@ -161,6 +183,49 @@ export default function NewSalesOrderPage() {
     },
   });
 
+  /** Copia las prendas del último pedido del cliente con los precios y el disponible de hoy. */
+  const repeatLast = async () => {
+    if (!lastOrder.data || !pl || !wh) return;
+    setRepeating(true);
+    try {
+      const o = await api.get<{ lines: { itemId: string; qty: string; productId?: string }[] }>(`/sales/orders/${lastOrder.data.id}`);
+      const byProduct = new Map<string, { itemId: string; qty: string }[]>();
+      for (const l of o.lines) if (l.productId) byProduct.set(l.productId, [...(byProduct.get(l.productId) ?? []), l]);
+      const next: Record<string, Line> = {};
+      let skipped = 0;
+      for (const [pid, ls] of byProduct) {
+        const [m, pr] = await Promise.all([
+          api.get<Matrix>(`/catalog/products/${pid}/matrix?warehouseId=${wh}`),
+          api.get<Record<string, { price: string; includesVat: boolean }>>(`/sales/price-lists/${pl}/products/${pid}`),
+        ]);
+        for (const l of ls) {
+          const cell = m.cells.find((c) => c.itemId === l.itemId && c.isActive);
+          if (!cell) { skipped++; continue; }
+          next[l.itemId] = { itemId: l.itemId, sku: cell.sku, product: m.product.name, productId: pid, qty: String(Number(l.qty)), price: pr[l.itemId]?.price ?? null, includesVat: pr[l.itemId]?.includesVat ?? false, available: cell.available };
+        }
+      }
+      setLines(next);
+      toast.success(`Cargadas las prendas del pedido ${lastOrder.data.number}. Revisá las cantidades antes de confirmar.${skipped ? ` ${skipped} artículo(s) ya no están activos.` : ''}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo copiar el pedido.');
+    } finally {
+      setRepeating(false);
+    }
+  };
+  const groups = useMemo(() => {
+    const m = new Map<string, { productId: string; product: string; lines: Line[]; units: number }>();
+    for (const l of list) {
+      const g = m.get(l.productId) ?? { productId: l.productId, product: l.product, lines: [], units: 0 };
+      g.lines.push(l);
+      g.units += Number(l.qty);
+      m.set(l.productId, g);
+    }
+    return [...m.values()];
+  }, [list]);
+  const removeProduct = (pid: string) => setLines((ls) => Object.fromEntries(Object.entries(ls).filter(([, l]) => l.productId !== pid)));
+  const customerOptions = (customers.data?.rows ?? []).filter((c) => !customerQ || norm(c.legalName).includes(norm(customerQ)) || c.id === customerId);
+  const productOptions = (products.data?.rows ?? []).filter((p) => !productQ || norm(`${p.code} ${p.name}`).includes(norm(productQ)) || p.id === productId);
+
   if (!md) return <Spinner />;
   const applyCurve = () => {
     if (!matrix.data || !curve) return;
@@ -170,16 +235,25 @@ export default function NewSalesOrderPage() {
 
   return (
     <div className="max-w-6xl pb-24 md:pb-0">
-      <PageHeader title="Nuevo pedido" description="Elegí el cliente, buscá cada modelo y cargá las cantidades en la grilla (también podés pegar desde Excel)." />
+      <PageHeader title="Nuevo pedido" description="Tres pasos: elegí el cliente, cargá las prendas de cada modelo en la grilla y revisá antes de confirmar." />
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="flex flex-col gap-4">
-          <Card className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-3" tour="pedido-nuevo-datos">
-            <Field label="Cliente" htmlFor="customer" className="sm:col-span-2" tour="pedido-nuevo-cliente">
-              <Select id="customer" value={customerId} onChange={(e) => { setCustomerId(e.target.value); setPriceListId(''); setDiscount(''); setLines({}); }}>
-                <option value="">Elegí un cliente…</option>
-                {customers.data?.rows.map((c) => <option key={c.id} value={c.id}>{c.legalName}</option>)}
-              </Select>
-            </Field>
+          <Card className="p-4" tour="pedido-nuevo-datos">
+          <StepTitle n={1} title="Cliente" />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="flex flex-col gap-2 sm:col-span-2">
+              <Input aria-label="Búsqueda rápida por nombre" placeholder="Escribí para buscar…" value={customerQ} onChange={(e) => {
+                setCustomerQ(e.target.value);
+                const hits = (customers.data?.rows ?? []).filter((c) => norm(c.legalName).includes(norm(e.target.value)));
+                if (e.target.value && hits.length === 1 && hits[0]!.id !== customerId) { setCustomerId(hits[0]!.id); setPriceListId(''); setDiscount(''); setLines({}); }
+              }} />
+              <Field label="Cliente" htmlFor="customer" tour="pedido-nuevo-cliente">
+                <Select id="customer" value={customerId} onChange={(e) => { setCustomerId(e.target.value); setPriceListId(''); setDiscount(''); setLines({}); }}>
+                  <option value="">{customerQ ? `${customerOptions.length} cliente(s) coinciden…` : 'Elegí un cliente…'}</option>
+                  {customerOptions.map((c) => <option key={c.id} value={c.id}>{c.legalName}</option>)}
+                </Select>
+              </Field>
+            </div>
             <Field label="Despachar desde" htmlFor="wh" tour="pedido-nuevo-deposito">
               <Select id="wh" value={wh} onChange={(e) => { setWarehouseId(e.target.value); setLines({}); }}>
                 {own.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -200,15 +274,29 @@ export default function NewSalesOrderPage() {
             <Field label="Domicilio de entrega" htmlFor="addr" className="sm:col-span-3">
               <Input id="addr" placeholder={ctx.data?.deliveryAddress ?? ''} value={form.deliveryAddress} onChange={(e) => setForm({ ...form, deliveryAddress: e.target.value })} />
             </Field>
+          </div>
+          {lastOrder.data && pl && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md bg-surface-2/60 px-3 py-2 text-sm" data-tour="pedido-nuevo-repetir">
+              <History className="size-4 text-muted" aria-hidden />
+              <span>Último pedido: <strong>{lastOrder.data.number}</strong> · {fmtQty(lastOrder.data.units)} prendas</span>
+              <Button size="sm" variant="secondary" className="ml-auto" loading={repeating} onClick={repeatLast}>{list.length ? 'Reemplazar por el último pedido' : 'Repetir último pedido'}</Button>
+            </div>
+          )}
           </Card>
 
           {customerId && pl && (
             <Card className="p-4" tour="pedido-nuevo-articulos">
+              <StepTitle n={2} title="Prendas" hint="Elegí un modelo, cargá la grilla y seguí con el próximo." />
               <div className="mb-3 flex flex-wrap items-end gap-3">
+                <Input aria-label="Búsqueda rápida de prenda" placeholder="Código o nombre (ej.: body)" className="w-56" value={productQ} onChange={(e) => {
+                  setProductQ(e.target.value);
+                  const hits = (products.data?.rows ?? []).filter((p) => norm(`${p.code} ${p.name}`).includes(norm(e.target.value)));
+                  if (e.target.value && hits.length === 1) setProductId(hits[0]!.id);
+                }} />
                 <Field label="Modelo" htmlFor="product" className="min-w-64 flex-1" tour="pedido-nuevo-modelo">
                   <Select id="product" value={productId} onChange={(e) => setProductId(e.target.value)}>
-                    <option value="">Buscá un modelo…</option>
-                    {products.data?.rows.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
+                    <option value="">{productQ ? `${productOptions.length} modelo(s) coinciden…` : 'Buscá un modelo…'}</option>
+                    {productOptions.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}{groups.some((g) => g.productId === p.id) ? ' ✓' : ''}</option>)}
                   </Select>
                 </Field>
                 {matrix.data && (
@@ -246,6 +334,7 @@ export default function NewSalesOrderPage() {
 
           {list.length > 0 && (
             <Card className="overflow-x-auto" tour="pedido-nuevo-lineas">
+              <div className="px-4 pt-4"><StepTitle n={3} title="Revisá el pedido" hint={`${groups.length} modelo(s) · ${list.reduce((a, l) => a + Number(l.qty), 0).toLocaleString('es-AR')} prendas`} /></div>
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border bg-surface-2/60 text-xs text-muted uppercase">
@@ -257,31 +346,42 @@ export default function NewSalesOrderPage() {
                     <th className="px-3 py-2" />
                   </tr>
                 </thead>
-                <tbody>
-                  {list.map((l) => (
-                    <tr key={l.itemId} className="border-b border-border last:border-0">
-                      <td className="px-3 py-2"><span className="font-medium">{l.sku}</span> <span className="text-muted">{l.product}</span></td>
-                      <td className="num px-3 py-2 text-right">{fmtQty(l.qty)}</td>
-                      <td className={`num px-3 py-2 text-right ${Number(l.qty) > Number(l.available) ? 'text-warning' : 'text-muted'}`}>{fmtQty(l.available)}</td>
-                      <td className="num px-3 py-2 text-right">{l.price ? fmtMoney(netUnitPrice(l.price, l.includesVat, VAT).toString()) : <Badge tone="danger">Sin precio</Badge>}</td>
-                      <td className="px-3 py-2 text-right">
-                        {previewLine(l.itemId) ? (
-                          <span className="num">
-                            {fmtQty(previewLine(l.itemId)!.discountPct)} %
-                            {previewLine(l.itemId)!.promotionName && <span className="block text-xs text-success">{previewLine(l.itemId)!.promotionName}</span>}
-                          </span>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                      <td className="px-2 py-2 text-right">
-                        <button aria-label={`Quitar ${l.sku}`} className="text-muted hover:text-danger" onClick={() => setLines((ls) => { const n = { ...ls }; delete n[l.itemId]; return n; })}>
-                          <Trash2 className="size-4" />
-                        </button>
+                {groups.map((g) => (
+                  <tbody key={g.productId}>
+                    <tr className="border-b border-border bg-surface-2/30">
+                      <td className="px-3 py-2 font-medium" colSpan={2}>{g.product} <span className="font-normal text-muted">· {g.units.toLocaleString('es-AR')} prendas</span></td>
+                      <td className="px-3 py-2 text-right" colSpan={4}>
+                        <span className="inline-flex gap-1">
+                          <Button size="sm" variant="ghost" onClick={() => setProductId(g.productId)} aria-label={`Editar ${g.product}`}><Pencil className="size-3.5" aria-hidden /> Editar</Button>
+                          <Button size="sm" variant="ghost" onClick={() => removeProduct(g.productId)} aria-label={`Quitar el modelo ${g.product}`}><Trash2 className="size-3.5" aria-hidden /> Quitar modelo</Button>
+                        </span>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
+                    {g.lines.map((l) => (
+                      <tr key={l.itemId} className="border-b border-border last:border-0">
+                        <td className="px-3 py-2 pl-6"><span className="font-medium">{l.sku}</span></td>
+                        <td className="num px-3 py-2 text-right">{fmtQty(l.qty)}</td>
+                        <td className={`num px-3 py-2 text-right ${Number(l.qty) > Number(l.available) ? 'text-warning' : 'text-muted'}`}>{fmtQty(l.available)}</td>
+                        <td className="num px-3 py-2 text-right">{l.price ? fmtMoney(netUnitPrice(l.price, l.includesVat, VAT).toString()) : <Badge tone="danger">Sin precio</Badge>}</td>
+                        <td className="px-3 py-2 text-right">
+                          {previewLine(l.itemId) ? (
+                            <span className="num">
+                              {fmtQty(previewLine(l.itemId)!.discountPct)} %
+                              {previewLine(l.itemId)!.promotionName && <span className="block text-xs text-success">{previewLine(l.itemId)!.promotionName}</span>}
+                            </span>
+                          ) : (
+                            <span className="text-muted">—</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-2 text-right">
+                          <button aria-label={`Quitar ${l.sku}`} className="text-muted hover:text-danger" onClick={() => setLines((ls) => { const n = { ...ls }; delete n[l.itemId]; return n; })}>
+                            <Trash2 className="size-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                ))}
               </table>
             </Card>
           )}

@@ -1088,6 +1088,8 @@ model TechSheetVersion {
   laborMinutes Decimal?            @map("labor_minutes") @db.Decimal(10, 2)
   /// Costo de corte por prenda.
   cutCost      Decimal?            @map("cut_cost") @db.Decimal(18, 2)
+  /// Instructivo de cada etapa: { [stageId]: texto }. Se descarga en PDF para el taller.
+  stageInstructions Json         @default("{}") @map("stage_instructions")
   activatedAt  DateTime?           @map("activated_at") @db.Timestamptz
   activatedBy  String?             @map("activated_by") @db.Uuid
   createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz

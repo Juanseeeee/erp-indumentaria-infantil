@@ -318,6 +318,7 @@ describe('casos borde de producción', () => {
       .put(`/production/tech-sheets/${ids.product}/draft`, {
         laborMinutes: '12',
         cutCost: '300',
+        stageInstructions: { [ids.stages.CORTE]: 'Tizar a hilo, cortar de a 20 capas y separar por talle.' },
         materials: [
           { byGarmentColor: true, colorMap: { [ROSA()]: ids.telaRosa, [BLANCO()]: ids.telaBlanca }, qtyPerUnit: '0.5', wastePct: '0' },
           { materialItemId: ids.broche, qtyPerUnit: '3' },
@@ -327,10 +328,25 @@ describe('casos borde de producción', () => {
     await admin.post(`/production/tech-sheets/${ids.product}/activate`).expect(201);
     // Ficha: 12 min × $50 = $600 de mano de obra + $300 de corte por prenda.
     const sheet = (await admin.get(`/production/tech-sheets/${ids.product}`).expect(200)).body;
-    expect(sheet.estimate.perUnit).toMatchObject({ labor: '600', cutting: '300' });
+    expect(sheet.estimate.perUnit).toMatchObject({ labor: '600', cutting: '300', commissionPct: '10', priceList: null });
+    // Comisión del vendedor en el costo final: 10 % (sin vendedores configurados) sobre el precio de la lista mayorista.
+    const list = (await admin.post('/sales/price-lists', { name: 'Mayorista ficha' }).expect(201)).body.id;
+    await admin.post(`/sales/price-lists/${list}/prices`, { prices: [{ productId: ids.product, price: '8000' }] }).expect(201);
+    const withPrice = (await admin.get(`/production/tech-sheets/${ids.product}`).expect(200)).body.estimate;
+    expect(withPrice.perUnit.priceList).toBe('Mayorista ficha');
+    const v = withPrice.variants.find((x: { total: string | null }) => x.total);
+    expect(v).toMatchObject({ listPrice: '8000', commission: '800' });
+    expect(Number(v.totalWithCommission)).toBeCloseTo(Number(v.total) + 800, 2);
+    expect(Number(v.margin)).toBeCloseTo(8000 - Number(v.totalWithCommission), 2);
 
     const op = await newOrder([{ variantItemId: variant(3, ROSA()), qty: '2' }]);
     await admin.post(`/production/orders/${op}/release`).expect(201);
+    // Instructivo para el taller: completo y de una etapa (lo puede bajar cualquiera que vea producción).
+    const operario = await login(app, t.users.OPERATOR);
+    for (const path of [`/production/orders/${op}/instructivo.pdf`, `/production/orders/${op}/instructivo.pdf?etapa=${ids.stages.CORTE}`, `/production/tech-sheets/${ids.product}/instructivo.pdf`]) {
+      const res = await operario.get(path).buffer(true).parse((r, cb) => { const c: Buffer[] = []; r.on('data', (x: Buffer) => c.push(x)); r.on('end', () => cb(null, Buffer.concat(c))); }).expect(200);
+      expect((res.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+    }
     const est = (await admin.get(`/production/orders/${op}`).expect(200)).body.costs.find((c: { kind: string }) => c.kind === 'ESTIMATED');
     expect([est.labor, est.cutting]).toEqual(['1200', '600']);
     expect(Number(est.total)).toBeCloseTo(Number(est.materials) + 1800, 2);

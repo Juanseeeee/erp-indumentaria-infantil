@@ -63,6 +63,17 @@ async function main() {
     // Corte en fábrica ($150 por gorrito); la confección la hace el taller (su tarifa reemplaza la mano de obra propia).
     cutCost: '150',
     laborMinutes: null,
+    stageInstructions: Object.fromEntries(
+      (
+        [
+          ['CORTE', 'Tizar con el molde del gorrito por talle, hasta 20 capas. Separar por talle y acabado y atar los paquetes con la etiqueta de la OP antes de mandarlos al taller.'],
+          ['CONF', 'Taller: unir la costura de atrás con overlock, hacer el dobladillo de la boca con collareta y cerrar la punta haciendo el nudo. Etiqueta de marca atrás y la de talle adentro.'],
+          ['EMPAQ', 'Revisar el nudo y las costuras, embolsar de a uno y armar paquetes de 10 por talle.'],
+        ] as [string, string][]
+      )
+        .map(([code, text]) => [stage(code), text])
+        .filter((x): x is [string, string] => !!x[0]),
+    ),
     instructions:
       'Gorrito con nudo en interlock del color de la prenda. Corte en fábrica; confección en taller. ' +
       'Consumo de tela por talle (en metros) con 8 % de merma de tizada. Hilo: unos 30 m por gorrito (0,006 de un cono de 5.000 m).',

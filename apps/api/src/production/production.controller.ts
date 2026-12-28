@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
 import { z } from 'zod';
 import {
   DefectReasonSchema,
@@ -28,6 +28,7 @@ import { ProductionService } from './production.service';
 import { ProductionConfigService } from './production-config.service';
 import { TechSheetsService } from './techsheets.service';
 import { SettlementsService } from './settlements.service';
+import { ProductionPdfService } from './production-pdf.service';
 
 const ListQuery = z.object({
   status: z.string().optional(),
@@ -50,6 +51,7 @@ export class ProductionController {
     private readonly config: ProductionConfigService,
     private readonly sheets: TechSheetsService,
     private readonly settlements: SettlementsService,
+    private readonly pdf: ProductionPdfService,
   ) {}
 
   // Configuración
@@ -84,6 +86,22 @@ export class ProductionController {
   }
 
   // Fichas técnicas
+  /** Instructivo de la prenda (ficha vigente) en PDF. */
+  @Get('tech-sheets/:productId/instructivo.pdf')
+  @RequirePermissions('production.view')
+  async sheetInstructivo(@Ctx() ctx: RequestContext, @Param('productId', ParseUUIDPipe) productId: string) {
+    const f = await this.pdf.sheet(ctx, productId);
+    return new StreamableFile(f.buffer, { type: 'application/pdf', disposition: `attachment; filename="${f.fileName}"`, length: f.buffer.length });
+  }
+
+  /** Instructivo de la orden (completo o de una etapa con ?etapa=) para llevar al taller. */
+  @Get('orders/:id/instructivo.pdf')
+  @RequirePermissions('production.view')
+  async orderInstructivo(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Query('etapa') stageId?: string) {
+    const f = await this.pdf.order(ctx, id, stageId && /^[0-9a-f-]{36}$/i.test(stageId) ? stageId : null);
+    return new StreamableFile(f.buffer, { type: 'application/pdf', disposition: `attachment; filename="${f.fileName}"`, length: f.buffer.length });
+  }
+
   @Get('tech-sheets/:productId')
   @RequirePermissions('techsheets.view')
   sheet(@Ctx() ctx: RequestContext, @Param('productId', ParseUUIDPipe) productId: string) {

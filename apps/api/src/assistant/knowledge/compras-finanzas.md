@@ -157,9 +157,11 @@ Configuración → «Empresa y aprobaciones» → tarjeta «Puntos de venta de p
 ## Cuentas a pagar
 
 - **Ruta:** Compras → Cuentas a pagar (`/cuentas-a-pagar`). Permiso: `accounts.payable.view`.
-- Saldos con proveedores y talleres: «Proveedor / taller», «Saldo», «Vencido» (en rojo si hay), «Próximo vencimiento». Sin datos: «Sin deudas registradas».
-- Al hacer clic en un proveedor se abre su **cuenta corriente** (`/cuentas-a-pagar/<id>`): «Fecha», «Comprobante» (Factura, Nota de crédito, Nota de débito, Pago, Anulación, Débito, Saldo inicial), «Vence», «Debe», «Haber», «Saldo». Haber = lo que le debemos (facturas); Debe = lo que reduce la deuda (notas de crédito y pagos).
-- Botón «Pagar» (requiere `payables.pay`): abre una orden de pago nueva con ese proveedor.
+- Indicadores: «Total a pagar», «Vencido», «Vencido hace más de 60 días». Tabla: «Proveedor / taller», «Saldo», «Vencido», «+60 días», «A favor nuestro» (pagos o notas de crédito sin imputar), «Próximo vencimiento». Sin datos: «Sin deudas registradas».
+- Buscador por nombre o código, casilla «Solo con vencido» y «Abrir la cuenta de…» (abre la cuenta de cualquier proveedor o taller, aunque no tenga movimientos).
+- Al hacer clic en un proveedor se abre su **estado de cuenta** (`/cuentas-a-pagar/<id>`), igual al de clientes: antigüedad (A vencer, 1–30… +90 días), «Período» con «Saldo anterior», y movimientos «Fecha», «Comprobante» (Factura —también las liquidaciones de taller—, Nota de crédito, Nota de débito, Pago, Anulación, Débito, Saldo inicial), «Vence», «Haber», «Debe», «Saldo», «Pendiente». Haber = lo que le debemos (facturas, liquidaciones, saldos iniciales); Debe = lo que reduce la deuda (notas de crédito y pagos). Los pagos enlazan a su orden de pago.
+- Botones «Pagar» (requiere `payables.pay`: abre una orden de pago nueva con ese proveedor), «Saldo inicial» (ver «Cómo cargar el saldo inicial» en Cobranzas: es igual) e «Imprimir».
+- **Imputar** (con `payables.pay`): si hay pagos o notas de crédito sin imputar y facturas pendientes, aparece el cuadro «Hay $ X a favor nuestro…»: elegí el pago o la nota de crédito y «Imputar por vencimiento» (se aplica a lo que vence primero). En «Imputaciones vigentes» está el ícono «Revertir imputación» (pide motivo).
 - Un cheque de cartera endosado a un proveedor que después es rechazado vuelve a generar deuda con ese proveedor (movimiento «Débito», «Cheque endosado rechazado…»).
 
 ---

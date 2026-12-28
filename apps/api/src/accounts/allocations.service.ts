@@ -22,6 +22,23 @@ export class AllocationsService {
     private readonly commissions: CommissionsService,
   ) {}
 
+  /** Tipo de cuenta de un movimiento (para decidir qué permiso hace falta). */
+  accountTypeOf(ctx: RequestContext, entryId: string) {
+    return this.uow.run(ctx, async (tx) => {
+      const e = await tx.accountEntry.findUnique({ where: { id: entryId }, select: { accountType: true } });
+      if (!e) throw new DomainError(ErrorCodes.NO_ENCONTRADO, 'El movimiento de cuenta corriente no existe.', 404);
+      return e.accountType;
+    });
+  }
+
+  accountTypeOfAllocation(ctx: RequestContext, allocationId: string) {
+    return this.uow.run(ctx, async (tx) => {
+      const a = await tx.accountAllocation.findUnique({ where: { id: allocationId }, select: { debitEntryId: true } });
+      if (!a) throw new DomainError(ErrorCodes.NO_ENCONTRADO, 'La imputación no existe.', 404);
+      return (await tx.accountEntry.findUniqueOrThrow({ where: { id: a.debitEntryId }, select: { accountType: true } })).accountType;
+    });
+  }
+
   /** Bloquea los movimientos en orden de id (evita interbloqueos entre imputaciones concurrentes). */
   private async lockEntries(tx: Tx, ids: string[]) {
     const sorted = [...new Set(ids)].sort();
@@ -71,8 +88,6 @@ export class AllocationsService {
     return this.uow.run(
       ctx,
       async (tx) => {
-        const credit = await tx.accountEntry.findUnique({ where: { id: input.creditEntryId }, select: { accountType: true } });
-        if (credit?.accountType !== 'RECEIVABLE') throw new DomainError(ErrorCodes.VALIDACION, 'Por ahora solo se imputan saldos de clientes (pagos a proveedores: Fase 4).');
         const rows = await this.allocateInTx(tx, ctx, input.creditEntryId, input.allocations);
         await this.audit.log(tx, ctx, {
           entity: 'account_entry',

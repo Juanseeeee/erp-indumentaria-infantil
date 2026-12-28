@@ -7,6 +7,7 @@ import { Minus, Plus } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn, fmtDate, fmtQty } from '@/lib/format';
 import { Badge, Button, Card, EmptyState, PageHeader, Select, Spinner } from '@/components/ui';
+import { PdfActions } from '@/components/pdf-actions';
 
 interface Task {
   orderId: string;
@@ -78,6 +79,10 @@ export default function TasksPage() {
             </button>
             {open === t.orderId && (
               <div data-tour="tareas-cantidades" className="mt-4 flex flex-col gap-4 border-t border-border pt-4">
+                <div className="flex items-center justify-between gap-2 text-sm" data-tour="tareas-instructivo">
+                  <span className="text-muted">¿Cómo se hace esta etapa?</span>
+                  <PdfActions path={`/production/orders/${t.orderId}/instructivo.pdf?etapa=${t.stage.stageId}`} title={`Instructivo ${t.stage.stage?.name ?? ''}`} />
+                </div>
                 <Counter label="Prendas OK" value={good} set={setGood} />
                 <Counter label="Con falla" value={bad} set={setBad} tone={bad ? 'text-danger' : ''} />
                 {bad > 0 && (

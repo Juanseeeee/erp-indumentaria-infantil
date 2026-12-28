@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
 import { useInvoicingPoints, type InvoicingPoint } from '@/lib/invoicing-points';
+import { useVat } from '@/lib/session';
 import { Badge, Button, Card, Field, Input, Select } from './ui';
 
 const TAX: Record<string, string> = { MONOTRIBUTO: 'Monotributo', RI: 'Responsable inscripto', EXENTO: 'Exento' };
@@ -52,6 +53,9 @@ const toForm = (p: InvoicingPoint): Form => ({
 export function InvoicingPointsCard({ canEdit }: { canEdit: boolean }) {
   const qc = useQueryClient();
   const points = useInvoicingPoints(true);
+  const vat = useVat();
+  /** Punto ARCA activo con condición fiscal distinta a la de la empresa (la letra sale del punto y el IVA de la empresa). */
+  const mismatch = (p: InvoicingPoint) => p.kind === 'ARCA' && p.isActive && !!vat.taxCondition && !!p.taxCondition && p.taxCondition !== vat.taxCondition;
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
   const save = useMutation({
@@ -113,7 +117,10 @@ export function InvoicingPointsCard({ canEdit }: { canEdit: boolean }) {
                   {p.name} {p.isDefault && <Badge tone="accent">Predeterminado</Badge>} {!p.isActive && <Badge>Inactivo</Badge>}
                 </td>
                 <td className="px-2 py-2">{p.legalName}</td>
-                <td className="px-2 py-2">{p.kind === 'INTERNAL' ? 'Interno (comprobante X)' : `${p.cuit} · ${TAX[p.taxCondition ?? ''] ?? p.taxCondition}`}</td>
+                <td className="px-2 py-2">
+                  {p.kind === 'INTERNAL' ? 'Interno (comprobante X)' : `${p.cuit} · ${TAX[p.taxCondition ?? ''] ?? p.taxCondition}`}
+                  {mismatch(p) && <Badge tone="warning">Distinta a la empresa</Badge>}
+                </td>
                 <td className="num px-2 py-2 text-right">{String(p.pointOfSale).padStart(5, '0')}</td>
                 <td className="px-2 py-2">{p.kind === 'INTERNAL' ? <Badge>Sin ARCA</Badge> : <Badge tone={MODE[p.arcaMode]?.[1] ?? 'neutral'}>{MODE[p.arcaMode]?.[0] ?? p.arcaMode}</Badge>}</td>
                 <td className="px-2 py-2 text-right">
@@ -123,6 +130,11 @@ export function InvoicingPointsCard({ canEdit }: { canEdit: boolean }) {
             ))}
           </tbody>
         </table>
+        {points.data?.some(mismatch) && (
+          <p role="status" className="mt-2 text-sm text-warning">
+            Hay puntos con una condición fiscal distinta a la de la empresa ({TAX[vat.taxCondition] ?? vat.taxCondition}). La letra del comprobante sale del punto, pero el IVA sale de la empresa: revisá que coincidan para no emitir, por ejemplo, una factura A con IVA 0.
+          </p>
+        )}
       </div>
       {editing !== null && (
         <form onSubmit={submit} className="mt-4 grid gap-3 rounded-md border border-border p-3 sm:grid-cols-3" data-tour="config-puntos-form">

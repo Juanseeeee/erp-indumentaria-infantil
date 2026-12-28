@@ -87,7 +87,7 @@ test('ficha técnica con material por color y consumo por talle', async ({ page 
   await page.goto('/produccion/fichas');
   await page.getByText('Body manga larga').click();
   await expect(page.getByText(/Versión vigente: v1/)).toBeVisible();
-  await expect(page.getByText('Según color')).toBeVisible();
+  await expect(page.getByText('Según acabado', { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/Costo estimado por prenda/)).toBeVisible();
   await shot(page, '15-ficha-tecnica');
 });

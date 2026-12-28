@@ -66,11 +66,18 @@ export const PROFITABILITY_METRICS = {
     formula: 'Σ cantidad facturada × costo de salida del remito − devoluciones al mismo costo',
     comparison: null,
   },
+  commission: {
+    label: 'Comisión de vendedores',
+    definition:
+      'Comisión que corresponde a lo vendido: venta neta de cada comprobante × el % de comisión del vendedor guardado al facturar. Se paga al cobrar, pero es un costo de esa venta. Sin vendedor asignado no hay comisión.',
+    formula: 'Σ neto del comprobante × % de comisión del comprobante (las NC la restan)',
+    comparison: null,
+  },
   margin: {
     label: 'Margen bruto estimado',
     definition:
-      'Vendido neto menos costo de lo vendido. No descuenta gastos, comisiones, fletes ni impuestos: no es el resultado contable.',
-    formula: 'Vendido neto − costo de lo vendido; % = margen ÷ vendido neto',
+      'Vendido neto menos costo de lo vendido y la comisión de los vendedores. No descuenta gastos, fletes ni impuestos: no es el resultado contable.',
+    formula: 'Vendido neto − costo de lo vendido − comisión; % = margen ÷ vendido neto',
     comparison: null,
   },
 } satisfies Record<string, MetricDefinition>;

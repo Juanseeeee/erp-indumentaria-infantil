@@ -137,6 +137,8 @@ export const TechSheetVersionSaveSchema = z.object({
   laborMinutes: zDecimal({ scale: 2 }).optional().nullable(),
   /** Costo de corte por prenda ($). */
   cutCost: zDecimal({ scale: 2 }).optional().nullable(),
+  /** Instructivo de cada etapa (cómo se hace la prenda en esa etapa), por id de etapa. */
+  stageInstructions: z.record(zUuid(), z.string().trim().max(8000)).default({}),
   materials: z.array(TechSheetMaterialSchema).min(1, 'La ficha necesita al menos un material'),
 });
 export type TechSheetVersionSaveInput = z.infer<typeof TechSheetVersionSaveSchema>;

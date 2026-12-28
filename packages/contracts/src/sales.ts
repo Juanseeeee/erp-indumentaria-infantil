@@ -260,3 +260,15 @@ export const InvoicingPointSchema = z
   })
   .refine((v) => v.kind === 'INTERNAL' || (!!v.cuit && !!v.taxCondition), { message: 'Un punto de ARCA necesita CUIT y condición frente al IVA', path: ['cuit'] });
 export type InvoicingPointInput = z.infer<typeof InvoicingPointSchema>;
+
+/** Saldo inicial de la cuenta corriente de un cliente o proveedor (al migrar desde el sistema anterior). */
+export const AccountOpeningSchema = z.object({
+  partyId: zUuid(),
+  accountType: z.enum(['RECEIVABLE', 'PAYABLE']),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  /** Positivo: el cliente nos debe / le debemos al proveedor. Negativo: saldo a favor. */
+  amount: zMoney().refine((v) => Number(v) !== 0, 'El saldo no puede ser cero'),
+  description: optionalText(200),
+});
+export type AccountOpeningInput = z.infer<typeof AccountOpeningSchema>;

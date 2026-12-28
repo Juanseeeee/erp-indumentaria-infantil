@@ -136,12 +136,20 @@ En `/materiales/<id>`, con `materials.edit`, el mismo formulario y «Guardar cam
    - «Merma %»: entre 0 y 99. El consumo real por prenda = consumo × (1 + merma/100).
    - Ícono de papelera para quitar la línea.
 3. «Recorrido de etapas»: con «Agregar etapa…» armás el orden de etapas; flechas para subir/bajar y papelera para quitar. Si no se define ninguna, la orden usa **todas las etapas activas** («Todas las etapas activas.»).
-4. «Instrucciones»: texto libre.
-5. «Guardar borrador» (o «Descartar cambios»). Aviso «Borrador guardado.»
-6. «Activar vN» para que pase a ser la vigente. Aviso «Versión N activa. Las órdenes ya liberadas conservan su versión.» La anterior queda archivada.
+4. «Instrucciones»: texto libre (generales de la prenda).
+5. «Instructivo de cada etapa»: un cuadro de texto por cada etapa del recorrido (p. ej. Corte: «Encimar 20 capas, tizar por molde…»). Es lo que lee el personal en el taller cuando no está la encargada. Las etapas sin texto no se imprimen.
+6. «Guardar borrador» (o «Descartar cambios»). Aviso «Borrador guardado.»
+7. «Activar vN» para que pase a ser la vigente. Aviso «Versión N activa. Las órdenes ya liberadas conservan su versión.» La anterior queda archivada.
+
+### Instructivo en PDF (para llevar al taller)
+- En la ficha (versión vigente) el encabezado tiene el botón **«PDF»** (instructivo) y, en el celular, «Compartir» (WhatsApp, etc.). Incluye los materiales por prenda con el consumo por talle y la merma, las instrucciones generales, los minutos de confección y el instructivo de cada etapa, con línea de firma.
+- En una orden de producción, pestaña **«Etapas»**: cada etapa tiene su instructivo en PDF (solo esa etapa, con la curva de la orden: talle × acabado) y arriba está el **instructivo completo** de la orden. Usa la versión de la ficha con la que se liberó la orden.
+- En **«Mis tareas»** cada tarea tiene el PDF de su etapa, así el operario lo descarga desde el celular.
+- Lo puede descargar cualquiera con permiso para ver producción (`production.view`), también los operarios.
 
 ### Costo estimado de la ficha
-Con `costs.view` se ve «Costo estimado de materiales por prenda (versión vigente)» por SKU, a costo promedio actual (no incluye taller). Si algún material no tiene costo: «Hay materiales sin costo cargado: el estimado está incompleto.»
+Con `costs.view` se ve «Costo estimado por prenda (versión vigente)» por SKU, a costo promedio actual. Columnas: «Materiales», «Total en planta» (materiales + corte + mano de obra propia), «Comisión» del vendedor, «Costo final» (total en planta + comisión), «Precio lista» (neto de IVA) y «Margen» (precio − costo final; en rojo si da pérdida). Si algún material no tiene costo: «Hay materiales sin costo cargado: el estimado está incompleto.»
+- **Comisión en el costo**: se calcula sobre el precio de la lista de precios por defecto (o la primera lista mayorista activa) con el % de comisión más alto de los vendedores activos (10 % si no hay vendedores configurados). Si el modelo no tiene precio en esa lista, la comisión y el margen quedan en «—».
 
 ### Errores al guardar o activar la ficha
 - «La ficha necesita al menos un material» / «Elegí el material» / «Indicá el material para cada acabado de prenda» / «La merma debe estar entre 0 y 99 %».
@@ -162,7 +170,7 @@ Con `costs.view` se ve «Costo estimado de materiales por prenda (versión vigen
 - Configuración de producción → pestaña **«Costos»**: «Mano de obra propia: $ por minuto» (sueldos y cargas del personal de confección ÷ minutos trabajados en el mes) y «Gastos indirectos por prenda ($)» (luz, alquiler del taller…) → «Guardar».
 - En cada **ficha técnica**, cuadro «Mano de obra y corte»: «Minutos de mano de obra por prenda» (confección en el taller propio) y «Costo de corte por prenda ($)». Se guardan con la versión de la ficha.
 - **Costo por prenda** = materiales + corte + (minutos × $/minuto si se cose en planta, **o** la tarifa del taller si se cose afuera) + gastos indirectos.
-- La ficha muestra el desglose: corte, mano de obra propia y las tarifas vigentes de cada taller para comparar, y por variante «Materiales» y «Total en planta».
+- La ficha muestra el desglose: corte, mano de obra propia, el % de comisión del vendedor y las tarifas vigentes de cada taller para comparar, y por variante «Materiales», «Total en planta», «Comisión», «Costo final», «Precio lista» y «Margen».
 - En la orden, pestaña «Costos»: columnas Materiales, **Corte**, **Mano de obra**, Talleres, Indirectos, Total, Unidades y Costo unitario.
   - **Estimado** (al liberar): materiales + corte + mano de obra propia de todas las prendas planificadas (como si se cosieran en planta) + indirectos.
   - **Real** (al cerrar): materiales consumidos + corte de **todas** las prendas ingresadas (también las de descarte, porque se cortaron igual) + mano de obra de lo **cosido en planta** + tarifa del taller × prendas aprobadas y de segunda **recibidas de talleres** + indirectos. Se reparte sobre las unidades buenas (aprobadas + segunda): las falladas cargan el costo.

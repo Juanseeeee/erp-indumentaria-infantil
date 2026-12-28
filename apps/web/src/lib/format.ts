@@ -144,6 +144,7 @@ export const ENTRY_TYPES: Record<string, string> = {
   PAYMENT: 'Pago',
   REVERSAL: 'Anulación',
   OPENING: 'Saldo inicial',
+  CHEQUE_REJECTED: 'Débito',
 };
 /** Número de comprobante de venta (puede no tener número mientras espera el CAE). */
 export const fmtFiscal = (d: { docType: string; pointOfSale: number; number: number | null }) =>

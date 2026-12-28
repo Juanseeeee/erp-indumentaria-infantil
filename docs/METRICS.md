@@ -44,7 +44,8 @@ Siempre se rotula **margen bruto estimado**, nunca como resultado contable (RF-C
 |---|---|---|
 | Vendido neto | Facturación neta de IVA del período, comprobantes vigentes | Σ neto (F + ND − NC) con emisión en el período |
 | Costo de lo vendido | Costo de salida guardado en el remito facturado (promedio ponderado del depósito al entregar; las prendas producidas entran al costo estimado de la ficha) | Σ cantidad facturada × costo de salida − devoluciones al mismo costo |
-| Margen bruto estimado | Vendido neto − costo de lo vendido. No descuenta gastos, comisiones, fletes ni impuestos | % = margen ÷ vendido neto |
+| Comisión de vendedores | Venta neta × % de comisión del comprobante (las NC la restan) | Σ neto × % |
+| Margen bruto estimado | Vendido neto − costo de lo vendido − comisión de vendedores. No descuenta gastos, fletes ni impuestos | % = margen ÷ vendido neto |
 
 Reglas:
 

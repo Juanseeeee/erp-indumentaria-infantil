@@ -25,6 +25,7 @@ import { AccountsController, AccountsService } from './accounts/accounts.service
 import { PurchasingService } from './purchasing/purchasing.service';
 import { PurchasingController } from './purchasing/purchasing.controller';
 import { ProductionService } from './production/production.service';
+import { ProductionPdfService } from './production/production-pdf.service';
 import { ProductionConfigService } from './production/production-config.service';
 import { TechSheetsService } from './production/techsheets.service';
 import { SettlementsService } from './production/settlements.service';
@@ -121,6 +122,7 @@ export class StockModule {}
     AccountsService,
     PurchasingService,
     ProductionService,
+    ProductionPdfService,
     ProductionConfigService,
     TechSheetsService,
     SettlementsService,

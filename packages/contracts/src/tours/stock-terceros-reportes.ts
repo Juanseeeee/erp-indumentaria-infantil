@@ -917,7 +917,7 @@ export const TOURS_STOCK_TERCEROS_REPORTES: Tour[] = [
         route: '/rentabilidad',
         target: 'rentab-indicadores',
         title: 'Los tres números',
-        body: '«Vendido neto» (sin IVA), «Costo de lo vendido» y «Margen bruto estimado» con su % sobre lo vendido. El ⓘ de cada uno explica el cálculo. No descuenta gastos, comisiones ni impuestos: no es el resultado contable.',
+        body: '«Vendido neto» (sin IVA), «Costo de lo vendido», «Comisión de vendedores» y «Margen bruto estimado» con su % sobre lo vendido. El ⓘ de cada uno explica el cálculo. No descuenta gastos ni impuestos: no es el resultado contable.',
       },
       {
         route: '/rentabilidad',

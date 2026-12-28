@@ -222,7 +222,7 @@ Por defecto «Desde» es el 1 del mes y «Hasta» es hoy.
 
 ## Rentabilidad
 - Ruta: `/rentabilidad`. Menú: Análisis › «Rentabilidad». Permiso: `sales.view` y `costs.view`. Sin ellos: «No tenés permiso para ver la rentabilidad (requiere ver ventas y costos).».
-- Muestra el **margen bruto estimado**: vendido neto de IVA menos costo de salida de la mercadería. No descuenta gastos, comisiones, fletes ni impuestos: no es el resultado contable.
+- Muestra el **margen bruto estimado**: vendido neto de IVA menos costo de salida de la mercadería y la **comisión de los vendedores** (venta neta × % de comisión del comprobante). No descuenta gastos, fletes ni impuestos: no es el resultado contable.
 - Filtros «Desde» y «Hasta» (por defecto, del 1 del mes a hoy). Indicadores «Vendido neto» (con unidades), «Costo de lo vendido», «Margen bruto estimado» (con % sobre lo vendido), cada uno con ⓘ.
 - Pestañas «Por modelo», «Por categoría», «Por cliente», «Por pedido», «Por vendedor». Columnas «Unidades», «Vendido neto», «Costo», «Margen bruto est.», «Margen %»; tocando el encabezado se ordena (otro toque invierte). Fila «Total» al pie.
 - Cálculo: vendido = facturas + notas de débito − notas de crédito vigentes. Costo = costo de salida tomado del remito (promedio ponderado del depósito al entregar; las prendas producidas entran al costo estimado de su ficha). Notas de crédito con devolución restan el mismo costo; las de bonificación no tienen costo.

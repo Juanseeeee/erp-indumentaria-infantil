@@ -78,7 +78,7 @@ describe('rentabilidad (margen bruto estimado)', () => {
       ['Medias sin costo cargado', '3', '6000.00', '0.00', '6000.00', 100, '3'],
       ['Otros conceptos (fletes, bonificaciones)', '0', '-5000.00', '0.00', '-5000.00', -100, '0'],
     ]);
-    expect(r.totals).toEqual({ units: '15', net: '96000.00', cost: '30000.00', margin: '66000.00', marginPct: 68.8, uncostedUnits: '3' });
+    expect(r.totals).toEqual({ units: '15', net: '96000.00', cost: '30000.00', commission: '0.00', margin: '66000.00', marginPct: 68.8, uncostedUnits: '3' });
     expect(r.rows[0].href).toMatch(/^\/catalogo\//);
   });
 
@@ -110,6 +110,16 @@ describe('rentabilidad (margen bruto estimado)', () => {
     expect(r).toMatchObject({ groupBy: 'product', rows: [], totals: { net: '0.00', margin: '0.00', marginPct: null } });
     await admin.get(`/reports/profitability?from=${t1}&to=${today}`).expect(400);
     await admin.get('/reports/profitability?from=2026-13-01&to=2026-12-31').expect(400);
+  });
+
+  it('resta la comisión del vendedor (venta neta × % del comprobante)', async () => {
+    const me = (await admin.get('/auth/me').expect(200)).body.user.id as string;
+    await admin.put('/sales/reps', { userId: me, commissionPct: '10' }).expect(200);
+    await sell(items.body, '1'); // 10.000 neto, costo 3.000, comisión 1.000
+    const r = (await admin.get(`/reports/profitability?from=${today}&to=${today}&groupBy=seller`).expect(200)).body;
+    expect(r.totals).toMatchObject({ net: '106000.00', cost: '33000.00', commission: '1000.00', margin: '72000.00' });
+    expect(r.rows.find((x: { key: string | null }) => x.key === me)).toMatchObject({ net: '10000.00', commission: '1000.00', margin: '6000.00' });
+    await admin.put('/sales/reps', { userId: me, commissionPct: '10', isActive: false }).expect(200);
   });
 
   it('solo la ven quienes ven ventas y costos', async () => {

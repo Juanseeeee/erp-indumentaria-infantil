@@ -30,6 +30,7 @@ interface Row {
   units: string;
   net: string;
   cost: string;
+  commission: string;
   uncosted: string;
 }
 
@@ -37,6 +38,7 @@ interface Row {
  * Rentabilidad por modelo, categoría, cliente, pedido o vendedor: siempre "margen bruto estimado" (RF-COS-03).
  * Ventas netas de IVA de comprobantes vigentes; costo = costo de salida del remito facturado. Las notas de crédito
  * con devolución restan unidades y costo al mismo costo de salida; las de bonificación solo restan venta.
+ * Comisión del vendedor = venta neta × % de comisión del comprobante (lo que se paga al cobrarlo); resta del margen.
  * Definiciones en PROFITABILITY_METRICS (contracts) y docs/METRICS.md.
  */
 @Injectable()
@@ -51,7 +53,7 @@ export class ProfitabilityService {
           SELECT d.party_id, d.seller_user_id, l.item_id, l.qty,
                  d.doc_type LIKE 'NC%' AS is_credit, d.return_warehouse_id IS NOT NULL AS is_return,
                  CASE WHEN d.doc_type LIKE 'NC%' THEN -l.net ELSE l.net END AS net,
-                 src.unit_cost, src.delivery_id
+                 src.unit_cost, src.delivery_id, COALESCE(d.commission_pct, 0) AS commission_pct
           FROM fiscal_document_lines l
           JOIN fiscal_documents d ON d.id = l.document_id
           LEFT JOIN fiscal_document_lines il ON il.id = l.related_line_id
@@ -66,6 +68,7 @@ export class ProfitabilityService {
                SUM(c.units)::text AS units,
                ROUND(SUM(c.net), 2)::text AS net,
                ROUND(SUM(c.units * COALESCE(c.unit_cost, 0)), 2)::text AS cost,
+               ROUND(SUM(c.net * c.commission_pct / 100), 2)::text AS commission,
                SUM(CASE WHEN c.units <> 0 AND COALESCE(c.unit_cost, 0) = 0 THEN ABS(c.units) ELSE 0 END)::text AS uncosted
         FROM calc c
         LEFT JOIN product_variants v ON v.item_id = c.item_id
@@ -78,19 +81,21 @@ export class ProfitabilityService {
         GROUP BY 1, 2, 3`,
     );
 
-    const totals = { units: D(0), net: D(0), cost: D(0), uncosted: D(0) };
+    const totals = { units: D(0), net: D(0), cost: D(0), commission: D(0), uncosted: D(0) };
     for (const r of rows) {
       totals.units = totals.units.plus(D(r.units));
       totals.net = totals.net.plus(D(r.net));
       totals.cost = totals.cost.plus(D(r.cost));
+      totals.commission = totals.commission.plus(D(r.commission));
       totals.uncosted = totals.uncosted.plus(D(r.uncosted));
     }
-    const totalMargin = totals.net.minus(totals.cost);
+    const totalMargin = totals.net.minus(totals.cost).minus(totals.commission);
     const out = rows
       .map((r) => {
         const net = D(r.net);
         const cost = D(r.cost);
-        const margin = net.minus(cost);
+        const commission = D(r.commission);
+        const margin = net.minus(cost).minus(commission);
         return {
           key: r.key,
           label: r.key == null ? dim.empty : (r.label ?? '—'),
@@ -99,6 +104,7 @@ export class ProfitabilityService {
           units: D(r.units).toString(),
           net: net.toFixed(2),
           cost: cost.toFixed(2),
+          commission: commission.toFixed(2),
           margin: margin.toFixed(2),
           marginPct: pct(margin, net),
           /** Participación en el margen total del período. */
@@ -116,6 +122,7 @@ export class ProfitabilityService {
         units: totals.units.toString(),
         net: totals.net.toFixed(2),
         cost: totals.cost.toFixed(2),
+        commission: totals.commission.toFixed(2),
         margin: totalMargin.toFixed(2),
         marginPct: pct(totalMargin, totals.net),
         uncostedUnits: totals.uncosted.toString(),

@@ -9,6 +9,7 @@ import { api, ApiError } from '@/lib/api';
 import { cn, fmtDate, fmtDateTime, fmtMoney, fmtQty, isZero, PRIORITY, PROD_STATUS } from '@/lib/format';
 import { useCan, useMasterData } from '@/lib/session';
 import { VariantGrid, type GridCell } from '@/components/variant-grid';
+import { PdfActions } from '@/components/pdf-actions';
 import { Badge, Button, Card, ConfirmPanel, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Tabs } from '@/components/ui';
 
 interface Requirement {
@@ -397,6 +398,7 @@ function StagesTab({ o, active, reasons, onDone }: { o: Detail; active: boolean;
                     </span>
                   )}
                   <Badge tone={tone}>{l}</Badge>
+                  {o.techSheetVersionNo && <PdfActions path={`/production/orders/${o.id}/instructivo.pdf?etapa=${s.stageId}`} title={`Instructivo ${s.stage?.name ?? ''} · ${o.number}`} tour="op-etapas-instructivo" />}
                   {canReport && informed > 0 && (
                     <Button data-tour="op-etapas-corregir" size="sm" variant="ghost" onClick={() => setCorrecting(s.stageId)} title="Corregir las prendas OK y con falla informadas">
                       Corregir
@@ -414,6 +416,12 @@ function StagesTab({ o, active, reasons, onDone }: { o: Detail; active: boolean;
         </ol>
         {!o.stages.length && <p className="p-6 text-center text-sm text-muted">El recorrido se define al liberar la orden.</p>}
       </Card>
+      {o.techSheetVersionNo && (
+        <div className="flex flex-wrap items-center gap-2 text-sm" data-tour="op-etapas-instructivo-completo">
+          <span className="text-muted">Instructivo completo para el taller (prendas, materiales y todas las etapas):</span>
+          <PdfActions path={`/production/orders/${o.id}/instructivo.pdf`} title={`Instructivo ${o.number}`} />
+        </div>
+      )}
       {canReport && firstOpen >= 0 && (
         <p className="text-xs text-muted">
           Tocá «Terminar etapa» cuando una etapa se completa: se precarga con lo que llegó de la anterior. Si hubo fallas, cargalas ahí y la etapa siguiente arranca con las prendas OK.

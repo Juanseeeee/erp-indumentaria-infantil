@@ -8,6 +8,8 @@ import { can, RequestContext } from '../common/context';
 import { readSetting } from '../common/common.service';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService } from '../common/common.service';
+import { defaultVatRate } from '../common/vat';
+import { PricingService } from '../sales/pricing.service';
 
 type MaterialRow = Prisma.TechSheetMaterialGetPayload<object>;
 
@@ -31,6 +33,7 @@ export class TechSheetsService {
   constructor(
     private readonly uow: UnitOfWork,
     private readonly audit: AuditService,
+    private readonly pricing: PricingService,
   ) {}
 
   get(ctx: RequestContext, productId: string) {
@@ -102,7 +105,14 @@ export class TechSheetsService {
       });
       await tx.techSheetVersion.update({
         where: { id: draft.id },
-        data: { stageIds: input.stageIds, instructions: input.instructions, laborMinutes: input.laborMinutes ?? null, cutCost: input.cutCost ?? null },
+        data: {
+          stageIds: input.stageIds,
+          instructions: input.instructions,
+          laborMinutes: input.laborMinutes ?? null,
+          cutCost: input.cutCost ?? null,
+          // Solo se guardan los instructivos de etapas del recorrido y con texto.
+          stageInstructions: Object.fromEntries(Object.entries(input.stageInstructions ?? {}).filter(([id, t]) => t && (input.stageIds.length ? input.stageIds.includes(id) : true))),
+        },
       });
       await this.audit.log(tx, ctx, { entity: 'tech_sheet', entityId: sheet.id, action: 'save_draft', diff: { versionNo: draft.versionNo } });
       return { versionId: draft.id, versionNo: draft.versionNo };
@@ -160,6 +170,7 @@ export class TechSheetsService {
     const latestRate = new Map<string, string>();
     for (const r of rates) if (!latestRate.has(r.workshopId)) latestRate.set(r.workshopId, r.price.toString());
     const workshops = await tx.party.findMany({ where: { id: { in: [...latestRate.keys()] } }, select: { id: true, legalName: true } });
+    const sale = showCost ? await this.saleReference(tx, ctx, variants.map((v) => v.itemId)) : null;
     return {
       missingCostItemIds: missingCost,
       perUnit: showCost
@@ -169,17 +180,55 @@ export class TechSheetsService {
             labor: labor.toString(),
             cutting: cutting.toString(),
             workshopRates: [...latestRate].map(([id, price]) => ({ workshopId: id, workshop: workshops.find((w) => w.id === id)?.legalName ?? '', price })),
+            commissionPct: sale!.pct.toString(),
+            priceList: sale!.listName,
           }
         : null,
       variants: variants.map((v) => {
         try {
           const e = estimateUnitCost(bom, { sizeId: v.sizeId, colorId: v.colorId }, costMap, workshopRate, { labor, cutting });
-          return { itemId: v.itemId, sku: v.item.sku, materials: showCost ? e.materials.toString() : null, total: showCost ? e.total.toString() : null, error: null };
+          if (!showCost) return { itemId: v.itemId, sku: v.item.sku, materials: null, total: null, error: null };
+          // Comisión del vendedor sobre el precio neto de lista: es un costo más de vender la prenda.
+          const net = sale!.netPrices.get(v.itemId) ?? null;
+          const commission = net ? roundMoney(net.times(sale!.pct).div(100)) : null;
+          const withCommission = commission ? e.total.plus(commission) : null;
+          return {
+            itemId: v.itemId,
+            sku: v.item.sku,
+            materials: e.materials.toString(),
+            total: e.total.toString(),
+            listPrice: net?.toString() ?? null,
+            commission: commission?.toString() ?? null,
+            totalWithCommission: withCommission?.toString() ?? null,
+            margin: net && withCommission ? net.minus(withCommission).toString() : null,
+            error: null,
+          };
         } catch (err) {
           return { itemId: v.itemId, sku: v.item.sku, materials: null, total: null, error: (err as Error).message };
         }
       }),
     };
+  }
+
+  /**
+   * Precio de referencia (lista por defecto o la primera mayorista, neto de IVA) y % de comisión de
+   * los vendedores activos (el mayor; 10 % si no hay ninguno configurado).
+   */
+  private async saleReference(tx: Tx, ctx: RequestContext, itemIds: string[]) {
+    const reps = await tx.salesRep.findMany({ where: { isActive: true }, select: { commissionPct: true } });
+    const pct = reps.length ? reps.reduce((a, r) => (dec(r.commissionPct.toString()).gt(a) ? dec(r.commissionPct.toString()) : a), dec(0)) : dec(10);
+    const defaultId = await readSetting<string | null>(tx, ctx.companyId, 'sales.defaultPriceListId', null);
+    const list =
+      (defaultId ? await tx.priceList.findFirst({ where: { id: defaultId, isActive: true } }) : null) ??
+      (await tx.priceList.findFirst({ where: { isActive: true, kind: 'WHOLESALE' }, orderBy: [{ baseListId: { sort: 'asc', nulls: 'first' } }, { name: 'asc' }] }));
+    const netPrices = new Map<string, ReturnType<typeof dec>>();
+    if (list && itemIds.length) {
+      const vat = dec(await defaultVatRate(tx, ctx.companyId));
+      for (const [id, p] of await this.pricing.resolve(tx, list.id, itemIds)) {
+        netPrices.set(id, p.includesVat && vat.gt(0) ? roundMoney(p.price.div(vat.div(100).plus(1))) : p.price);
+      }
+    }
+    return { pct, listName: list?.name ?? null, netPrices };
   }
 
   private async validate(tx: Tx, productId: string, input: TechSheetVersionSaveInput) {

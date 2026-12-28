@@ -8,6 +8,7 @@ import { fmtDateTime, fmtMoney, fmtQty, DOC_STATUS_LABELS, DOC_TYPE_LABELS } fro
 import { useCan, useMe } from '@/lib/session';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
 import { ExecutiveDashboard } from '@/components/executive-dashboard';
+import { SellerHome } from '@/components/seller-home';
 
 interface StockRow {
   item_id: string;
@@ -34,6 +35,8 @@ export default function HomePage() {
   const { data: me } = useMe();
   const can = useCan();
   const inv = can('inventory.view');
+  /** Vendedor: puede tomar pedidos y no ve el tablero de Dirección. */
+  const seller = can('sales.order') && !can('executive.view');
   const summary = useQuery({ queryKey: ['inventory-summary'], queryFn: () => api.get<Summary>('/inventory/summary'), enabled: inv });
   const critical = useQuery({
     queryKey: ['stock', 'critical', 'home'],
@@ -57,8 +60,9 @@ export default function HomePage() {
     <div>
       <PageHeader
         title={`Hola, ${me?.user.name.split(' ')[0] ?? ''}`}
-        description={can('executive.view') ? 'El negocio de un vistazo: cada número lleva a su detalle y el ⓘ explica cómo se calcula.' : 'Estado del catálogo y del inventario.'}
+        description={can('executive.view') ? 'El negocio de un vistazo: cada número lleva a su detalle y el ⓘ explica cómo se calcula.' : seller ? 'Tus accesos de ventas, tu comisión y los pedidos abiertos.' : 'Estado del catálogo y del inventario.'}
       />
+      {seller && <SellerHome />}
       {can('executive.view') && (
         <section data-tour="inicio-tablero-direccion" aria-labelledby="executive-title" className="mb-8">
           <h2 id="executive-title" className="sr-only">Tablero de Dirección</h2>

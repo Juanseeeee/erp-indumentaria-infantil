@@ -8,6 +8,7 @@ import { api, ApiError } from '@/lib/api';
 import { fmtDateTime, fmtMoney, fmtQty } from '@/lib/format';
 import { useCan, useMasterData } from '@/lib/session';
 import { Badge, Button, Card, ErrorBox, Field, Input, PageHeader, Select, Spinner, Textarea } from '@/components/ui';
+import { PdfActions } from '@/components/pdf-actions';
 
 interface MaterialLine {
   materialItemId: string | null;
@@ -26,6 +27,7 @@ interface Version {
   instructions: string | null;
   laborMinutes: string | null;
   cutCost: string | null;
+  stageInstructions: Record<string, string> | null;
   activatedAt: string | null;
   materials: MaterialLine[];
 }
@@ -37,8 +39,8 @@ interface SheetResponse {
   sizeIds: string[];
   estimate: {
     missingCostItemIds: string[];
-    perUnit: { laborMinutes: string | null; laborCostPerMinute: string; labor: string; cutting: string; workshopRates: { workshopId: string; workshop: string; price: string }[] } | null;
-    variants: { itemId: string; sku: string; materials: string | null; total: string | null; error: string | null }[];
+    perUnit: { laborMinutes: string | null; laborCostPerMinute: string; labor: string; cutting: string; workshopRates: { workshopId: string; workshop: string; price: string }[]; commissionPct: string; priceList: string | null } | null;
+    variants: { itemId: string; sku: string; materials: string | null; total: string | null; listPrice?: string | null; commission?: string | null; totalWithCommission?: string | null; margin?: string | null; error: string | null }[];
   } | null;
 }
 
@@ -61,6 +63,7 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
   const [instructions, setInstructions] = useState('');
   const [laborMinutes, setLaborMinutes] = useState('');
   const [cutCost, setCutCost] = useState('');
+  const [stageTexts, setStageTexts] = useState<Record<string, string>>({});
   const versions = data?.sheet?.versions ?? [];
   const draft = versions.find((v) => v.status === 'DRAFT');
   const active = versions.find((v) => v.status === 'ACTIVE');
@@ -73,12 +76,13 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
       setInstructions(base.instructions ?? '');
       setLaborMinutes(base.laborMinutes ? String(Number(base.laborMinutes)) : '');
       setCutCost(base.cutCost ? String(Number(base.cutCost)) : '');
+      setStageTexts(base.stageInstructions ?? {});
     }
   }, [draft, active, editing]);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['tech-sheet', productId] });
   const save = useMutation({
-    mutationFn: () => api.put(`/production/tech-sheets/${productId}/draft`, { stageIds, instructions, laborMinutes: laborMinutes || null, cutCost: cutCost || null, materials: lines }),
+    mutationFn: () => api.put(`/production/tech-sheets/${productId}/draft`, { stageIds, instructions, laborMinutes: laborMinutes || null, cutCost: cutCost || null, stageInstructions: stageTexts, materials: lines }),
     onSuccess: () => { toast.success('Borrador guardado.'); setEditing(false); refresh(); },
     onError: (e) => toast.error(e instanceof ApiError && e.details?.fields ? e.details.fields.map((f) => `${f.path}: ${f.message}`).join(' · ') : e.message),
   });
@@ -105,10 +109,13 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
         title={`Ficha técnica · ${data.product.name}`}
         description={active ? `Versión vigente: v${active.versionNo} (activa desde ${fmtDateTime(active.activatedAt)})${draft ? ` · hay un borrador v${draft.versionNo}` : ''}` : 'Sin versión activa: no se pueden liberar órdenes de este modelo.'}
         actions={
-          can('techsheets.edit') && !editing && (
+          !editing && (
             <>
+              {active && <PdfActions size="md" path={`/production/tech-sheets/${productId}/instructivo.pdf`} title={`Instructivo ${data.product.name}`} tour="ficha-instructivo-pdf" />}
+              {can('techsheets.edit') && (<>
               <Button data-tour="ficha-editar" variant="secondary" onClick={() => setEditing(true)}>{draft ? 'Editar borrador' : active ? 'Nueva versión' : 'Cargar ficha'}</Button>
               {draft && <Button data-tour="ficha-activar" loading={activate.isPending} onClick={() => activate.mutate()}>Activar v{draft.versionNo}</Button>}
+              </>)}
             </>
           )
         }
@@ -273,6 +280,31 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
         </Card>
       </div>
 
+      <Card className="mt-4 p-4" tour="ficha-instructivos">
+        <h2 className="font-medium">Instructivo de cada etapa</h2>
+        <p className="mb-3 text-sm text-muted">
+          Cómo se hace la prenda en cada etapa, para que el equipo lo pueda consultar sin la encargada. Se descarga en PDF desde esta ficha o desde cada orden de producción (completo o por etapa).
+        </p>
+        <div className="flex flex-col gap-3">
+          {(stageIds.length ? stageIds : (config.data?.stages ?? []).map((s) => s.id)).map((sid, i) => (
+            <div key={sid}>
+              <p className="mb-1 text-sm font-medium">{i + 1}. {stageName(sid)}</p>
+              {editable ? (
+                <Textarea
+                  aria-label={`Instructivo de ${stageName(sid)}`}
+                  rows={4}
+                  placeholder="Ej.: tizar a hilo, cortar de a 20 capas, separar por talle y acabado; controlar medidas con el molde base…"
+                  value={stageTexts[sid] ?? ''}
+                  onChange={(e) => setStageTexts((t) => ({ ...t, [sid]: e.target.value }))}
+                />
+              ) : (
+                <p className={`text-sm whitespace-pre-wrap ${stageTexts[sid] ? '' : 'text-muted'}`}>{stageTexts[sid] || 'Sin instructivo cargado.'}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
+
       {editing && (
         <div className="mt-4 flex gap-2">
           <Button data-tour="ficha-guardar" loading={save.isPending} onClick={() => save.mutate()}>Guardar borrador</Button>
@@ -289,6 +321,10 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
                 Por prenda, además de los materiales: <strong>corte {fmtMoney(data.estimate.perUnit.cutting)}</strong> y{' '}
                 <strong>mano de obra propia {fmtMoney(data.estimate.perUnit.labor)}</strong>
                 {data.estimate.perUnit.laborMinutes ? ` (${data.estimate.perUnit.laborMinutes} min × ${fmtMoney(data.estimate.perUnit.laborCostPerMinute)})` : ''}.
+              </p>
+              <p className="mt-1 text-muted" data-tour="ficha-comision">
+                Comisión del vendedor: <strong>{data.estimate.perUnit.commissionPct} %</strong> sobre el precio neto
+                {data.estimate.perUnit.priceList ? ` de la lista «${data.estimate.perUnit.priceList}»` : ' (no hay lista mayorista activa)'}. Se suma al costo para ver cuánto queda de margen.
               </p>
               {data.estimate.perUnit.workshopRates.length > 0 && (
                 <p className="mt-1 text-muted">
@@ -307,6 +343,10 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
                 <th className="px-4 py-2 text-left">Variante</th>
                 <th className="px-4 py-2 text-right">Materiales</th>
                 <th className="px-4 py-2 text-right">Total en planta</th>
+                <th className="px-4 py-2 text-right">Comisión</th>
+                <th className="px-4 py-2 text-right">Costo final</th>
+                <th className="px-4 py-2 text-right">Precio lista</th>
+                <th className="px-4 py-2 text-right">Margen</th>
               </tr>
             </thead>
             <tbody>
@@ -314,11 +354,15 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
                 <tr key={v.itemId} className="border-b border-border last:border-0">
                   <td className="px-4 py-2">{v.sku}</td>
                   {v.error ? (
-                    <td colSpan={2} className="px-4 py-2 text-right text-danger">{v.error}</td>
+                    <td colSpan={6} className="px-4 py-2 text-right text-danger">{v.error}</td>
                   ) : (
                     <>
                       <td className="num px-4 py-2 text-right">{fmtMoney(v.materials)}</td>
-                      <td className="num px-4 py-2 text-right font-medium">{fmtMoney(v.total)}</td>
+                      <td className="num px-4 py-2 text-right">{fmtMoney(v.total)}</td>
+                      <td className="num px-4 py-2 text-right">{v.commission ? fmtMoney(v.commission) : '—'}</td>
+                      <td className="num px-4 py-2 text-right font-medium">{fmtMoney(v.totalWithCommission ?? v.total)}</td>
+                      <td className="num px-4 py-2 text-right">{v.listPrice ? fmtMoney(v.listPrice) : '—'}</td>
+                      <td className={`num px-4 py-2 text-right ${v.margin?.startsWith('-') ? 'text-danger' : ''}`}>{v.margin ? fmtMoney(v.margin) : '—'}</td>
                     </>
                   )}
                 </tr>
@@ -326,7 +370,7 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
             </tbody>
           </table>
           <p className="px-4 py-2 text-xs text-muted">
-            Materiales a costo promedio actual. «Total en planta» = materiales + corte + mano de obra propia (sin gastos indirectos). Es una estimación, no un costo contable.
+            Materiales a costo promedio actual. «Total en planta» = materiales + corte + mano de obra propia (sin gastos indirectos). «Costo final» = total en planta + comisión del vendedor; «Margen» = precio de lista neto − costo final. Es una estimación, no un costo contable. Sin precio en la lista no se calcula la comisión.
           </p>
         </Card>
       )}

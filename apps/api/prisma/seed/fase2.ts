@@ -75,11 +75,28 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
     { code: 'PANT-RIB', colors: ['LIS', 'EST'], tela: [0.3, 0.33, 0.36, 0.4, 0.44], broches: null, extra: [{ materialItemId: elastico, qtyPerUnit: '0.45', wastePct: '3' }] },
     { code: 'ENT-OSITO', colors: ['LIS', 'EST'], tela: [0.7, 0.78, 0.86, 0.95, 1.05], broches: '7', extra: [] },
   ];
+  // Instructivo de cada etapa: lo que el equipo consulta cuando la encargada no está (texto de ejemplo).
+  const steps = (d: (typeof defs)[number]) => ({
+    [stage.CORTE!]:
+      'Encimar la tela a hilo, sin estirar (interlock: dejar reposar 24 h después de desenrollar). Hasta 20 capas por tizada. ' +
+      'Tizar con el molde del talle y cortar con cortadora vertical. Separar los paquetes por talle y acabado (liso / estampado) y etiquetar cada paquete con la OP.',
+    [stage.CONF!]:
+      `Unir hombros y laterales con overlock 4 hilos, puntada 3. ${d.extra.some((m) => m.materialItemId === rib) ? 'Pegar el rib de cuello y puños estirándolo apenas (10 %). ' : ''}` +
+      `${d.broches ? `Colocar ${d.broches} broches con la prensa: controlar que cierren firme y no muerdan la tela. ` : ''}` +
+      `${d.extra.some((m) => m.materialItemId === elastico) ? 'Cintura: elástico de 15 mm cerrado en anillo, pegado con collareta. ' : ''}` +
+      'Coser la etiqueta de marca en el centro de la espalda y la de talle al costado izquierdo.',
+    [stage.TERM!]: 'Cortar hilos sueltos, revisar costuras abiertas y planchar a temperatura media (sin vapor sobre el estampado).',
+    [stage.QC!]:
+      'Revisar cada prenda: medidas contra la tabla del talle (tolerancia ± 1 cm), costuras, manchas, broches y estampado centrado. ' +
+      'Las de falla leve van a «segunda»; las que no se pueden vender, descarte con su motivo.',
+    [stage.EMPAQ!]: 'Doblar con la etiqueta de talle visible, embolsar de a una y armar paquetes de 6 por talle y acabado.',
+  });
   for (const d of defs) {
     const p = await byCode(d.code);
     await sheets.saveDraft(ctx, p.id, {
       stageIds: route,
       instructions: 'Ficha demo. Tela lisa o estampada según el acabado de la prenda; consumos por talle con 8 % de merma de tizada.',
+      stageInstructions: steps(d),
       laborMinutes: d.code === 'ENT-OSITO' ? '22' : '12',
       cutCost: d.code === 'ENT-OSITO' ? '450' : '280',
       materials: [
@@ -184,7 +201,7 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
     lines: [{ itemId: broche, qty: '5000', unitPrice: '33', vatRate: process.env.SEED_TAX_CONDITION === 'MONOTRIBUTO' ? '0' : '21' }, { itemId: etiq, qty: '2000', unitPrice: '66', vatRate: process.env.SEED_TAX_CONDITION === 'MONOTRIBUTO' ? '0' : '21' }],
   });
   const rec = await purchasing.createReceipt(ctx, {
-    supplierId: avios, warehouseId: MP, purchaseOrderId: po.id, supplierDeliveryNote: '0004-00012877', notes: null,
+    supplierId: avios, warehouseId: MP, purchaseOrderId: po.id, supplierDeliveryNote: '0004-00012877', notes: null, closePending: false,
     lines: po.lines.map((l) => ({ poLineId: l.id, itemId: l.itemId, qty: l.qty.toString(), unitCost: null, lotCode: null })),
   });
   await purchasing.createInvoice(ctx, {

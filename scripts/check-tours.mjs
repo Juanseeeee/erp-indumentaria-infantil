@@ -29,6 +29,8 @@ for (const [f, text] of src) {
   for (const m of text.matchAll(/(?:data-tour|\btour)=["']([^"'{}]+)["']/g)) add(m[1], f);
   for (const m of text.matchAll(/(?:data-tour|\btour)=\{["'`]([^"'`$]+)["'`]\}/g)) add(m[1], f);
   for (const m of text.matchAll(/\btour:\s*["']([^"']+)["']/g)) add(m[1], f);
+  // Ancla según una condición: tour={kind === 'X' ? 'a' : 'b'} (registra las dos)
+  for (const m of text.matchAll(/(?:data-tour|\btour)=\{[^{}?]*\?\s*["']([^"']+)["']\s*:\s*["']([^"']+)["']\s*\}/g)) { add(m[1], f); add(m[2], f); }
   // Ancla condicional (solo el primer elemento de una lista): data-tour={i === 0 ? 'x' : undefined}
   for (const m of text.matchAll(/(?:data-tour|\btour)=\{[^{}?]*\?\s*["']([^"']+)["']\s*:\s*undefined\s*\}/g)) add(m[1], f);
   for (const m of text.matchAll(/<DataTable[\s\S]{0,200}?\bid=["']([^"']+)["']/g))

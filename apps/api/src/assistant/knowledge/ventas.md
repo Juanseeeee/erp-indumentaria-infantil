@@ -297,17 +297,28 @@ Cómo anular: «Anular» → «Motivo (obligatorio)» → «Anular recibo». Se 
 
 - Ruta: `/cuentas-a-cobrar` · Permiso `accounts.receivable.view`.
 - Indicadores: «Total a cobrar», «Vencido», «Vencido hace más de 60 días». Tabla por cliente: Saldo, Vencido, +60 días, Sin imputar (cobros/créditos a favor), Próximo vencimiento.
+- Arriba de la tabla: buscador por nombre o código, casilla «Solo con vencido» y el selector «Abrir la cuenta de…», que abre la cuenta de cualquier cliente aunque todavía no tenga movimientos (sirve para cargarle el saldo inicial).
 
 ### Estado de cuenta de un cliente
 
-`/cuentas-a-cobrar/<cliente>`: «Estado de cuenta · <cliente>». Botones «Nuevo cobro» e «Imprimir».
+`/cuentas-a-cobrar/<cliente>`: «Estado de cuenta · <cliente>». Botones «Nuevo cobro», «Saldo inicial» (con `receivables.collect`) e «Imprimir».
+- «Período»: desde / hasta para ver solo esos movimientos; arriba aparece la fila «Saldo anterior al …» y el saldo sigue acumulando desde ahí. «Ver todo» lo quita. La antigüedad y el saldo total son siempre de toda la cuenta.
 - Antigüedad: «Saldo», «A vencer», «1–30 días», «31–60 días», «61–90 días», «+90 días» (sobre lo pendiente de cada comprobante según su vencimiento).
 - Movimientos: Fecha, Comprobante (tipo: Factura, Nota de crédito, Nota de débito, Recibo, Anulación, Saldo inicial), Vence, Debe (facturas y débitos), Haber (cobros y créditos), Saldo acumulado, Pendiente (lo que falta imputar). Cada comprobante enlaza a su documento.
 - «Imputaciones vigentes»: cada aplicación «crédito → débito» con su importe y el ícono «Revertir imputación».
 
+### Cómo cargar el saldo inicial (deuda que venía de antes del sistema)
+
+Permiso `receivables.collect` (clientes) o `payables.pay` (proveedores). Es igual en Cuentas a cobrar y Cuentas a pagar.
+1. Abrí la cuenta (tocando el nombre o con «Abrir la cuenta de…» si no tiene movimientos).
+2. «Saldo inicial» → «Importe ($)» (positivo = deuda; negativo = saldo a favor), «Fecha», «Vence» (opcional) y «Detalle» (opcional) → «Cargar saldo inicial».
+3. Queda como movimiento «Saldo inicial» y se cobra, paga e imputa como cualquier factura.
+- Si te equivocaste y todavía no se cobró ni imputó nada, el ícono de la fila lo anula (pide motivo; queda un contramovimiento, nada se borra). Si ya se imputó, primero revertí la imputación.
+- El saldo inicial no genera comisión de vendedor.
+
 ### Cómo imputar un saldo a favor (cobro o nota de crédito sin aplicar)
 
-Permiso `receivables.collect`. Aparece solo si el cliente tiene a la vez créditos sin imputar y deuda pendiente.
+Permiso `receivables.collect`. Aparece solo si el cliente tiene a la vez créditos sin imputar y deuda pendiente (de toda la cuenta, aunque se esté viendo un período).
 1. En el estado de cuenta, cuadro «Hay $ X a favor del cliente sin imputar».
 2. Elegí en «Elegí el cobro o crédito…» el recibo o la nota de crédito.
 3. «Imputar por vencimiento»: aplica todo lo posible a los comprobantes que vencen primero. (En esta pantalla no se eligen importes a mano.)

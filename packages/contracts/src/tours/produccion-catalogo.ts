@@ -173,6 +173,12 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         title: 'Estado de cada etapa',
         body: 'Cada etapa figura como «Pendiente», «En curso», «Terminada» o «Salteada», con las prendas ok y con falla, y el taller si la hace uno.',
       },
+      {
+        route: '/produccion/ordenes/*',
+        target: 'op-etapas-instructivo-completo',
+        title: 'Instructivo para el taller',
+        body: 'Cada etapa tiene su «PDF» con el instructivo y la curva de la orden; acá abajo está el instructivo completo. Sirve para que el equipo trabaje sin la encargada.',
+      },
     ],
   },
 
@@ -433,6 +439,12 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         target: 'tareas-tarjeta',
         title: 'Tocá la tarea',
         body: 'Cada tarjeta muestra la etapa, el modelo, la orden, la entrega y hechas / planificadas. Tocala para abrirla. Si no hay tarjetas, no hay etapas internas pendientes.',
+      },
+      {
+        route: '/produccion/tareas',
+        target: 'tareas-instructivo',
+        title: 'Cómo se hace',
+        body: '«PDF» baja el instructivo de esta etapa para esta orden: materiales, curva por talle y acabado, y los pasos que dejó la encargada.',
       },
       {
         route: '/produccion/tareas',
@@ -1041,7 +1053,36 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         route: '/produccion/fichas/*',
         target: 'ficha-costo',
         title: 'Costo estimado',
-        body: 'Solo con permiso de costos: el costo de materiales por prenda de la versión vigente, a costo promedio actual y sin taller.',
+        body: 'Solo con permiso de costos: por variante, materiales, «Total en planta», la comisión del vendedor, el «Costo final», el precio de lista y el margen.',
+      },
+    ],
+  },
+  {
+    id: 'produccion-instructivos',
+    area: 'Producción',
+    title: 'Cargar y descargar el instructivo de cada etapa',
+    description: 'Escribir cómo se hace la prenda en cada etapa y bajarlo en PDF para el taller.',
+    permissions: ['techsheets.view'],
+    keywords: ['instructivo', 'como se hace la prenda', 'receta', 'pdf para el taller', 'instrucciones de corte', 'instrucciones de costura', 'sin la encargada', 'manual de la prenda', 'paso a paso'],
+    steps: [
+      {
+        route: '/produccion/fichas',
+        target: 'fichas-lista',
+        title: 'Elegí el modelo',
+        body: 'Tocá «Ver ficha →» en el modelo.',
+        waitFor: 'route',
+      },
+      {
+        route: '/produccion/fichas/*',
+        target: 'ficha-instructivos',
+        title: 'Instructivo de cada etapa',
+        body: 'Un texto por etapa del recorrido. Para escribirlo tocá «Nueva versión» o «Editar borrador», completá cada etapa, «Guardar borrador» y activá la versión.',
+      },
+      {
+        route: '/produccion/fichas/*',
+        target: 'ficha-instructivo-pdf',
+        title: 'Descargar en PDF',
+        body: '«PDF» baja el instructivo completo de la versión vigente (materiales por talle, instrucciones y cada etapa); «Compartir» lo manda por WhatsApp desde el celular. En cada orden, pestaña «Etapas», está el PDF de cada etapa con la curva de esa orden, y en «Mis tareas» el de la tarea.',
       },
     ],
   },

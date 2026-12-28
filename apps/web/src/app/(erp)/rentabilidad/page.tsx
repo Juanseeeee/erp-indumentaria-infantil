@@ -19,6 +19,7 @@ interface Row {
   units: string;
   net: string;
   cost: string;
+  commission: string;
   margin: string;
   marginPct: number | null;
   share: number | null;
@@ -28,15 +29,16 @@ interface Row {
 interface Report {
   from: string;
   to: string;
-  totals: { units: string; net: string; cost: string; margin: string; marginPct: number | null; uncostedUnits: string };
+  totals: { units: string; net: string; cost: string; commission: string; margin: string; marginPct: number | null; uncostedUnits: string };
   rows: Row[];
 }
 
-type SortKey = 'label' | 'units' | 'net' | 'cost' | 'margin' | 'marginPct';
+type SortKey = 'label' | 'units' | 'net' | 'cost' | 'commission' | 'margin' | 'marginPct';
 const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
   { key: 'units', label: 'Unidades', numeric: true },
   { key: 'net', label: 'Vendido neto', numeric: true },
   { key: 'cost', label: 'Costo', numeric: true },
+  { key: 'commission', label: 'Comisión', numeric: true },
   { key: 'margin', label: 'Margen bruto est.', numeric: true },
   { key: 'marginPct', label: 'Margen %', numeric: true },
 ];
@@ -75,7 +77,7 @@ export default function ProfitabilityPage() {
     <div>
       <PageHeader
         title="Rentabilidad"
-        description="Margen bruto estimado: lo vendido neto de IVA menos el costo de salida de la mercadería. No descuenta gastos, comisiones ni impuestos: no es el resultado contable."
+        description="Margen bruto estimado: lo vendido neto de IVA menos el costo de salida de la mercadería y la comisión de los vendedores. No descuenta gastos ni impuestos: no es el resultado contable."
       />
       <Card className="mb-4 p-4" tour="rentab-fechas">
         <div className="flex flex-wrap items-end gap-4">
@@ -91,9 +93,10 @@ export default function ProfitabilityPage() {
         <ErrorBox error={error} />
       ) : t ? (
         <>
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3" data-tour="rentab-indicadores">
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4" data-tour="rentab-indicadores">
             <Tile def={PROFITABILITY_METRICS.net} value={fmtMoney(t.net)} hint={`${fmtQty(t.units)} unidades`} />
             <Tile def={PROFITABILITY_METRICS.cost} value={fmtMoney(t.cost)} />
+            <Tile def={PROFITABILITY_METRICS.commission} value={fmtMoney(t.commission)} />
             <Tile def={PROFITABILITY_METRICS.margin} value={fmtMoney(t.margin)} hint={`${pct(t.marginPct)} sobre lo vendido`} negative={isNegative(t.margin)} />
           </div>
           {Number(t.uncostedUnits) > 0 && (
@@ -136,6 +139,7 @@ export default function ProfitabilityPage() {
                     <td className="num px-4 py-2 text-right">{fmtQty(r.units)}</td>
                     <td className="num px-4 py-2 text-right">{fmtMoney(r.net)}</td>
                     <td className="num px-4 py-2 text-right">{fmtMoney(r.cost)}</td>
+                    <td className="num px-4 py-2 text-right">{fmtMoney(r.commission)}</td>
                     <td className={cn('num px-4 py-2 text-right font-medium', isNegative(r.margin) && 'text-danger')}>{fmtMoney(r.margin)}</td>
                     <td className={cn('num px-4 py-2 text-right', r.marginPct != null && r.marginPct < 0 && 'text-danger')}>{pct(r.marginPct)}</td>
                   </tr>
@@ -148,6 +152,7 @@ export default function ProfitabilityPage() {
                     <td className="num px-4 py-2 text-right">{fmtQty(t.units)}</td>
                     <td className="num px-4 py-2 text-right">{fmtMoney(t.net)}</td>
                     <td className="num px-4 py-2 text-right">{fmtMoney(t.cost)}</td>
+                    <td className="num px-4 py-2 text-right">{fmtMoney(t.commission)}</td>
                     <td className={cn('num px-4 py-2 text-right', isNegative(t.margin) && 'text-danger')}>{fmtMoney(t.margin)}</td>
                     <td className="num px-4 py-2 text-right">{pct(t.marginPct)}</td>
                   </tr>
