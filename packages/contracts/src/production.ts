@@ -133,6 +133,10 @@ export const TechSheetMaterialSchema = z
 export const TechSheetVersionSaveSchema = z.object({
   stageIds: z.array(zUuid()).default([]),
   instructions: optionalText(5000),
+  /** Minutos de mano de obra propia por prenda (confección en el taller propio). */
+  laborMinutes: zDecimal({ scale: 2 }).optional().nullable(),
+  /** Costo de corte por prenda ($). */
+  cutCost: zDecimal({ scale: 2 }).optional().nullable(),
   materials: z.array(TechSheetMaterialSchema).min(1, 'La ficha necesita al menos un material'),
 });
 export type TechSheetVersionSaveInput = z.infer<typeof TechSheetVersionSaveSchema>;
@@ -232,3 +236,11 @@ export const WorkshopSettlementCreateSchema = z.object({
   notes: optionalText(1000),
 });
 export type WorkshopSettlementCreateInput = z.infer<typeof WorkshopSettlementCreateSchema>;
+
+/** Valores de costo de producción de la empresa. */
+export const ProductionCostSettingsSchema = z.object({
+  /** $ por minuto de mano de obra propia. */
+  laborCostPerMinute: zDecimal({ scale: 4 }),
+  /** Gastos indirectos por prenda ($): luz, alquiler del taller, etc. */
+  overheadPerUnit: zDecimal({ scale: 2 }),
+});

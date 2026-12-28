@@ -140,6 +140,8 @@ export const VoidSchema = z.object({ reason: reason() });
 export const SalesInvoiceCreateSchema = z.object({
   customerId: zUuid(),
   deliveryIds: z.array(zUuid()).min(1, 'Elegí al menos un remito'),
+  /** Punto de facturación (emisor). Si no se indica, el predeterminado. */
+  invoicingPointId: zUuid().optional().nullable(),
   issueDate: optionalDate(),
   notes: optionalText(1000),
 });
@@ -239,3 +241,22 @@ export const CommissionPaySchema = z.object({
   notes: optionalText(300),
 });
 export type CommissionPayInput = z.infer<typeof CommissionPaySchema>;
+
+/** Punto de facturación: emisor con CUIT y punto de venta de ARCA, o interno (comprobante X, sin CAE). */
+export const InvoicingPointSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Poné un nombre (ej.: Caro)').max(40),
+    kind: z.enum(['ARCA', 'INTERNAL']),
+    legalName: z.string().trim().min(1, 'Indicá la razón social o el nombre del titular').max(200),
+    cuit: z.string().trim().regex(/^\d{11}$/, 'El CUIT son 11 números, sin guiones').optional().nullable(),
+    taxCondition: z.enum(['MONOTRIBUTO', 'RI', 'EXENTO']).optional().nullable(),
+    address: optionalText(300),
+    grossIncome: optionalText(40),
+    activityStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+    pointOfSale: z.coerce.number().int().min(0).max(99999),
+    arcaMode: z.enum(['SIMULATED', 'HOMOLOGATION', 'PRODUCTION']).default('SIMULATED'),
+    isDefault: z.boolean().default(false),
+    isActive: z.boolean().default(true),
+  })
+  .refine((v) => v.kind === 'INTERNAL' || (!!v.cuit && !!v.taxCondition), { message: 'Un punto de ARCA necesita CUIT y condición frente al IVA', path: ['cuit'] });
+export type InvoicingPointInput = z.infer<typeof InvoicingPointSchema>;

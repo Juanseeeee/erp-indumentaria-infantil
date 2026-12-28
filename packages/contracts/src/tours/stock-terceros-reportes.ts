@@ -162,7 +162,7 @@ export const TOURS_STOCK_TERCEROS_REPORTES: Tour[] = [
         route: '/stock/documentos/nuevo?tipo=ADJUSTMENT',
         target: 'stockdoc-nuevo-grilla',
         title: 'O cargá por grilla',
-        body: 'Para prendas, elegí un modelo en «Cargar prendas por grilla talle × color…» y completá las cantidades en la grilla (el número gris es el disponible).',
+        body: 'Para prendas, elegí un modelo en «Cargar prendas por grilla talle × acabado…» y completá las cantidades en la grilla (el número gris es el disponible).',
       },
       {
         route: '/stock/documentos/nuevo?tipo=ADJUSTMENT',
@@ -215,7 +215,7 @@ export const TOURS_STOCK_TERCEROS_REPORTES: Tour[] = [
         route: '/stock/documentos/nuevo?tipo=TRANSFER',
         target: 'stockdoc-nuevo-buscador',
         title: 'Agregá los artículos',
-        body: 'Buscá o escaneá cada artículo, o usá «Cargar prendas por grilla talle × color…» al lado.',
+        body: 'Buscá o escaneá cada artículo, o usá «Cargar prendas por grilla talle × acabado…» al lado.',
       },
       {
         route: '/stock/documentos/nuevo?tipo=TRANSFER',
@@ -262,7 +262,7 @@ export const TOURS_STOCK_TERCEROS_REPORTES: Tour[] = [
         route: '/stock/documentos/nuevo?tipo=OPENING',
         target: 'stockdoc-nuevo-grilla',
         title: 'Prendas por grilla',
-        body: 'Para un modelo completo elegilo en «Cargar prendas por grilla talle × color…» y cargá las cantidades por talle y color.',
+        body: 'Para un modelo completo elegilo en «Cargar prendas por grilla talle × acabado…» y cargá las cantidades por talle y acabado.',
       },
       {
         route: '/stock/documentos/nuevo?tipo=OPENING',

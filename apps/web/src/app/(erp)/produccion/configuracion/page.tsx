@@ -8,6 +8,7 @@ import { fmtDate, fmtMoney, todayISO } from '@/lib/format';
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, Tabs } from '@/components/ui';
 
 interface Config {
+  costs: { laborCostPerMinute: string; overheadPerUnit: string };
   stages: { id: string; code: string; name: string; sortOrder: number; isExternal: boolean }[];
   defectReasons: { id: string; name: string }[];
   workshops: { id: string; legalName: string }[];
@@ -33,12 +34,37 @@ export default function ProductionConfigPage() {
   const stage = useSave('/production/config/stages', 'put');
   const defect = useSave('/production/config/defect-reasons');
   const rate = useSave('/production/config/workshop-rates');
+  const costs = useSave('/production/config/costs', 'put');
   if (isLoading || !data) return <Spinner />;
 
   return (
     <div className="max-w-4xl">
       <PageHeader title="Configuración de producción" />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: 'tarifas', label: 'Tarifas de talleres', tour: 'prodcfg-tab-tarifas' }, { id: 'etapas', label: 'Etapas', tour: 'prodcfg-tab-etapas' }, { id: 'fallas', label: 'Motivos de falla', tour: 'prodcfg-tab-fallas' }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: 'tarifas', label: 'Tarifas de talleres', tour: 'prodcfg-tab-tarifas' }, { id: 'etapas', label: 'Etapas', tour: 'prodcfg-tab-etapas' }, { id: 'fallas', label: 'Motivos de falla', tour: 'prodcfg-tab-fallas' }, { id: 'costos', label: 'Costos', tour: 'prodcfg-tab-costos' }]} />
+      {tab === 'costos' && (
+        <Card className="p-4" tour="prodcfg-costos">
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              costs.mutate({ laborCostPerMinute: String(f.get('labor') || '0').replace(',', '.'), overheadPerUnit: String(f.get('overhead') || '0').replace(',', '.') });
+            }}
+          >
+            <Field label="Mano de obra propia: $ por minuto" htmlFor="labor" hint="Sueldos y cargas del personal de confección ÷ minutos trabajados por mes.">
+              <Input id="labor" name="labor" className="num w-44 text-right" inputMode="decimal" defaultValue={data.costs.laborCostPerMinute} />
+            </Field>
+            <Field label="Gastos indirectos por prenda ($)" htmlFor="overhead" hint="Luz, alquiler del taller, etc., repartidos por prenda.">
+              <Input id="overhead" name="overhead" className="num w-44 text-right" inputMode="decimal" defaultValue={data.costs.overheadPerUnit} />
+            </Field>
+            <Button type="submit" loading={costs.isPending} data-tour="prodcfg-costos-guardar">Guardar</Button>
+          </form>
+          <p className="mt-3 text-xs text-muted">
+            Los minutos de mano de obra y el costo de corte de cada modelo se cargan en su ficha técnica. Costo por prenda = materiales + corte + (minutos × $/minuto si se cose en
+            planta, o la tarifa del taller si se cose afuera) + gastos indirectos.
+          </p>
+        </Card>
+      )}
       {tab === 'tarifas' && (
         <Card>
           <form

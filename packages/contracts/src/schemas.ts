@@ -152,7 +152,7 @@ export const ProductCreateSchema = z.object({
   categoryId: zUuid().optional().nullable(),
   collectionId: zUuid().optional().nullable(),
   sizeScaleId: zUuid(),
-  colorIds: z.array(zUuid()).min(1, 'Elegí al menos un color'),
+  colorIds: z.array(zUuid()).min(1, 'Elegí al menos un acabado (liso o estampado)'),
   /** Talles a generar; si se omite, todos los de la escala. */
   sizeIds: z.array(zUuid()).optional(),
   materialText: optionalText(200),

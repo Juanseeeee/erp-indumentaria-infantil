@@ -18,8 +18,8 @@ export interface ArcaAuthorization {
 
 export interface ArcaProvider {
   readonly mode: ArcaMode;
-  /** Último número autorizado para el punto de venta y tipo (FECompUltimoAutorizado). */
-  lastAuthorized(tx: Tx, companyId: string, pointOfSale: number, docType: string): Promise<number>;
+  /** Último número autorizado para el punto de facturación y tipo (FECompUltimoAutorizado). */
+  lastAuthorized(tx: Tx, point: { id: string; pointOfSale: number; cuit: string | null }, docType: string): Promise<number>;
   /** Solicita el CAE (FECAESolicitar). */
   authorize(tx: Tx, companyId: string, request: ReturnType<typeof buildFeCaeDetail>, docId: string): Promise<ArcaAuthorization>;
 }
@@ -33,8 +33,8 @@ export interface ArcaProvider {
 class SimulatedArcaProvider implements ArcaProvider {
   readonly mode = 'SIMULATED' as const;
 
-  async lastAuthorized(tx: Tx, _companyId: string, pointOfSale: number, docType: string) {
-    const r = await tx.fiscalDocument.aggregate({ where: { direction: 'SALE', pointOfSale, docType, number: { not: null } }, _max: { number: true } });
+  async lastAuthorized(tx: Tx, point: { id: string; pointOfSale: number }, docType: string) {
+    const r = await tx.fiscalDocument.aggregate({ where: { direction: 'SALE', invoicingPointId: point.id, pointOfSale: point.pointOfSale, docType, number: { not: null } }, _max: { number: true } });
     return r._max.number ?? 0;
   }
 
@@ -54,14 +54,15 @@ class SimulatedArcaProvider implements ArcaProvider {
 export class ArcaService {
   private readonly simulated = new SimulatedArcaProvider();
 
-  async provider(tx: Tx, companyId: string): Promise<ArcaProvider> {
-    const mode = await readSetting<ArcaMode>(tx, companyId, 'arca.mode', 'SIMULATED');
+  /** Proveedor según el modo del punto de facturación (cada titular tiene su certificado). */
+  async provider(tx: Tx, companyId: string, point?: { arcaMode: string; name: string } | null): Promise<ArcaProvider> {
+    const mode = (point?.arcaMode as ArcaMode | undefined) ?? (await readSetting<ArcaMode>(tx, companyId, 'arca.mode', 'SIMULATED'));
     if (mode === 'SIMULATED') return this.simulated;
     // WSAA + WSFEv1 requieren el certificado de la empresa (generado con clave fiscal). Hasta tenerlo
     // y probar en homologación no se habilita: preferimos frenar antes que emitir algo no validado.
     throw new DomainError(
       ErrorCodes.VALIDACION,
-      `La conexión con ARCA (${mode === 'PRODUCTION' ? 'producción' : 'homologación'}) todavía no está configurada: falta el certificado digital de la empresa.`,
+      `La conexión con ARCA (${mode === 'PRODUCTION' ? 'producción' : 'homologación'})${point ? ` del punto «${point.name}»` : ''} todavía no está configurada: falta el certificado digital del titular.`,
     );
   }
 }

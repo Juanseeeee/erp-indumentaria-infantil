@@ -13,9 +13,9 @@
 
 ## Circuitos principales (de punta a punta)
 
-1. **Producto:** temporada y colección → modelo con su grilla de talles × colores (cada variante tiene SKU y código de barras) → ficha técnica (materiales y consumos por talle, etapas) → lista de precios.
+1. **Producto:** temporada y colección → modelo con su grilla de talles × acabados (cada variante tiene SKU y código de barras) → ficha técnica (materiales y consumos por talle, etapas) → lista de precios.
 2. **Compras:** solicitud (manual o desde faltantes de producción) → orden de compra → aprobación → recepción (ingresa el stock, con partidas si el material las lleva; puede ser parcial) → comprobante del proveedor (genera la deuda) → orden de pago (con aprobación cuando corresponde) → cuenta a pagar saldada.
-3. **Producción:** orden de producción con cantidades por talle y color → liberación (congela la ficha y reserva materiales) → entrega de materiales a planta / envío a taller → avance por etapa (Mis tareas) → ingreso de producto terminado con control de calidad (aprobadas, segunda, descarte) → cierre con costo real → liquidación del taller.
+3. **Producción:** orden de producción con cantidades por talle y acabado → liberación (congela la ficha y reserva materiales) → entrega de materiales a planta / envío a taller → avance por etapa (Mis tareas) → ingreso de producto terminado con control de calidad (aprobadas, segunda, descarte) → cierre con costo real → liquidación del taller.
 4. **Ventas:** pedido sobre la grilla del modelo con lista de precios y promociones → remito (única salida de stock por venta) → factura desde el remito → cuenta corriente del cliente → recibo de cobro (efectivo, transferencia, cheques) imputado a las facturas.
 5. **Finanzas:** cajas y bancos, cheques en cartera (se pueden depositar o endosar a proveedores), gastos, conciliación bancaria, flujo de fondos proyectado y cierre de período.
 6. **Control:** tablero de inicio, alertas automáticas, reportes exportables, rentabilidad por modelo y auditoría de quién hizo qué.
@@ -30,7 +30,7 @@
 
 ## Glosario
 
-- **Modelo:** el producto de catálogo (ej. «Conjunto Pintitas»). **Variante:** cada combinación talle × color, con su SKU.
+- **Modelo:** el producto de catálogo (ej. «Conjunto Pintitas»). **Variante:** cada combinación talle × acabado, con su SKU.
 - **Material / avío:** telas, ribs, elásticos, etiquetas, bolsas, etc. **Partida:** lote de un material (por ejemplo un rollo con su tono).
 - **Ficha técnica:** receta del modelo; tiene versiones y solo una activa.
 - **Físico / reservado / disponible:** disponible = físico − reservado (lo comprometido por pedidos u órdenes).

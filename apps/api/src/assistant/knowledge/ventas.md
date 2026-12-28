@@ -30,7 +30,7 @@ Si el sistema responde «No tenés permiso para esta acción (código)», hay qu
 
 Una venta se hace en cuatro pasos, cada uno en su pantalla:
 
-1. **Pedido** (`/ventas/pedidos` → «Nuevo pedido»): cliente, lista de precios y cantidades en la grilla talle × color; «Guardar y confirmar» controla el crédito y reserva el stock. Permiso `sales.order`.
+1. **Pedido** (`/ventas/pedidos` → «Nuevo pedido»): cliente, lista de precios y cantidades en la grilla talle × acabado; «Guardar y confirmar» controla el crédito y reserva el stock. Permiso `sales.order`.
 2. **Remito** (desde el pedido, «Preparar remito»): es la salida de la mercadería; puede ser parcial. Permiso `sales.deliver`.
 3. **Factura** (desde el remito o en «Comprobantes» → nuevo): se factura uno o varios remitos del cliente y se pide el CAE. Permiso `sales.invoice`.
 4. **Cobro** (desde la factura, «Cobrar», o en «Cobros»): efectivo, transferencia o cheques, imputado a las facturas. Permiso `receivables.collect`.
@@ -63,7 +63,7 @@ El estado se recalcula solo con cada remito emitido o anulado. Un pedido no se p
 - Ruta: `/ventas/pedidos/nuevo` · Permiso: `sales.order`.
 - Campos: «Cliente», «Despachar desde» (depósitos propios activos), «Lista de precios», «Descuento manual %», «Entrega comprometida», «Domicilio de entrega», «Observaciones».
 - Al elegir el cliente se completan solos: lista de precios del cliente, depósito sugerido y domicilio de entrega (el domicilio aparece como texto de ayuda; si se deja vacío se usa el del cliente). Panel lateral del cliente: «Vendedor», «Condición» (condición de pago; «Contado» si no tiene), «Saldo», «Pedidos abiertos», «Límite» («Sin límite» si no tiene), «Crédito disponible» (en rojo si el total del pedido lo supera).
-- Carga de artículos: elegir «Modelo» y completar la grilla talle × color. En gris se ve el disponible en el depósito. Se puede pegar desde Excel (filas = colores, columnas = talles), moverse con flechas/Enter, y usar «Curva: unidades por celda» + «Aplicar a todo el modelo» para poner la misma cantidad en todas las celdas activas. Las variantes inactivas aparecen tachadas y no se pueden cargar.
+- Carga de artículos: elegir «Modelo» y completar la grilla talle × acabado. En gris se ve el disponible en el depósito. Se puede pegar desde Excel (filas = acabados, columnas = talles), moverse con flechas/Enter, y usar «Curva: unidades por celda» + «Aplicar a todo el modelo» para poner la misma cantidad en todas las celdas activas. Las variantes inactivas aparecen tachadas y no se pueden cargar.
 - Tabla de líneas: Artículo, Cantidad, Disponible (en naranja si se pide más de lo disponible), Precio neto, Descuento (con el nombre de la promoción si aplica), y el tacho para quitar la línea.
 - Totales: Prendas y Total (con IVA distinto de 0 también Neto e IVA). Los descuentos y promociones se calculan en el servidor en una vista previa.
 - IVA del pedido: el de la empresa (hoy **0 %, monotributista**). Quien tiene el permiso «Cambiar la alícuota de IVA» ve el selector «IVA del pedido» para usar otra alícuota; el vendedor no lo ve ni puede cambiarlo.
@@ -163,7 +163,17 @@ Errores frecuentes:
 
 ## Comprobantes de venta
 
-- Lista: `/ventas/comprobantes` · Permiso `sales.view`. Botón «Facturar remitos» (`sales.invoice`). Filtro: «Todos los tipos», «Facturas», «Notas de crédito», «Notas de débito». Columnas: Comprobante, Cliente, Fecha, Vence, Total, Pendiente (lo que falta cobrar/aplicar), Estado.
+- Lista: `/ventas/comprobantes` · Permiso `sales.view`. Botón «Facturar remitos» (`sales.invoice`). Filtros: tipo («Todos los tipos», «Facturas», «Notas de crédito», «Notas de débito»), «Todos los puntos» (Caro, Fer, Eventual…), **cliente** y **desde / hasta**. Con algún filtro de cliente o fechas aparecen arriba los totales de todo lo filtrado: «Facturado», «Notas de crédito» y «Pendiente de cobro». Columnas: Comprobante, Cliente, Punto, Fecha, Vence, Total, Pendiente (lo que falta cobrar/aplicar), Estado.
+- Lo mismo (cliente + desde/hasta, con totales) hay en «Pedidos» (total pedido), «Remitos» y «Cobros» (cobrado). En Finanzas: «Pagos» y Compras → «Comprobantes» filtran por **proveedor** (pagado; comprado y pendiente de pago).
+
+### Puntos de facturación (Caro, Fer y Eventual)
+
+- La empresa factura desde **dos titulares, cada uno con su CUIT**: «Caro» y «Fer». Cada punto tiene su razón social, CUIT, condición frente al IVA, punto de venta de ARCA, ingresos brutos e inicio de actividades, y numera por separado (los dos pueden tener el punto de venta 1).
+- El punto **«Eventual»** es interno: emite un **comprobante X** («Documento no válido como factura»), **sin CAE y sin informarse a ARCA**. Igual queda en la cuenta corriente del cliente, se cobra y suma comisión. Sus notas de crédito/débito también son X.
+- **Al facturar se elige el punto** («Punto de facturación», viene el predeterminado). Las notas de crédito y débito salen del mismo punto que la factura.
+- Lo eventual se ve aparte: filtro «Todos los puntos» en Comprobantes y, en Reportes → «Ventas por período», «Agrupar por: Punto de facturación» y «Comprobantes: Todos / Solo facturados en ARCA / Solo internos (eventual)».
+- Se configuran en Configuración → Empresa → «Puntos de facturación» (`settings.company.edit`). Un punto que ya emitió no puede cambiar de tipo, CUIT ni punto de venta («El punto ya emitió comprobantes…»): se crea otro.
+- **Conexión con ARCA por punto**: «CAE simulado (pruebas)», «ARCA homologación» o «ARCA producción». Cada titular necesita su propio certificado digital; hasta tenerlo, el punto queda en simulado (comprobantes de prueba sin validez fiscal).
 - Si aparece el aviso «La conexión con ARCA está en modo simulado…», los CAE son de prueba y los comprobantes no tienen validez fiscal (el impreso dice «COMPROBANTE DE PRUEBA · CAE SIMULADO · SIN VALIDEZ FISCAL»).
 
 ### Estados del comprobante
@@ -176,9 +186,10 @@ Errores frecuentes:
 
 ### Tipo y letra
 
-Se determinan solos según la condición frente al IVA:
-- Empresa Responsable inscripto → **A** a clientes Responsable inscripto o Monotributo; **B** al resto (consumidor final, exento, no alcanzado).
-- Empresa Monotributo o Exenta → **C**.
+Se determinan solos según el **punto de facturación** y la condición frente al IVA:
+- Titular Responsable inscripto → **A** a clientes Responsable inscripto o Monotributo; **B** al resto (consumidor final, exento, no alcanzado).
+- Titular Monotributo o Exento → **C** (es el caso de Caro y Fer).
+- Punto interno («Eventual») → **X**, sin CAE.
 - Notas de crédito/débito llevan la misma letra y punto de venta que la factura.
 - En A se discrimina neto e IVA; en B y C los precios se muestran con IVA incluido, y la B muestra «IVA contenido» (Ley 27.743).
 
@@ -186,10 +197,10 @@ Se determinan solos según la condición frente al IVA:
 
 Permiso: `sales.invoice`.
 1. Desde el remito: «Facturar» (abre la pantalla con cliente y remito ya marcados). O desde Ventas → «Comprobantes» → «Facturar remitos» (`/ventas/comprobantes/nuevo`).
-2. Elegí el «Cliente»: se listan sus remitos pendientes de facturar (Remito, Pedido, Fecha, Prendas, Total).
+2. Elegí el «Punto de facturación» (Caro, Fer o Eventual; viene el predeterminado) y el «Cliente»: se listan sus remitos pendientes de facturar (Remito, Pedido, Fecha, Prendas, Total).
 3. Tildá uno o varios (o «Elegir todos»). Se emite **una sola factura** con todos los remitos elegidos; cada línea indica de qué remito viene.
-4. Revisá «N remito(s) · Neto … · Total …» y tocá «Emitir factura».
-5. Resultado: «Factura autorizada.» / «ARCA rechazó la factura: los remitos quedaron libres para volver a facturar.» / «La factura quedó esperando el CAE: reintentá desde el comprobante.»
+4. Revisá «N remito(s) · Neto … · Total …» y tocá «Emitir factura (Caro)» / «Emitir factura (Fer)» o, en el eventual, «Emitir comprobante X».
+5. Resultado: «Factura autorizada.» / «Comprobante X emitido (sin ARCA).» / «ARCA rechazó la factura: los remitos quedaron libres para volver a facturar.» / «La factura quedó esperando el CAE: reintentá desde el comprobante.»
 - Precios, descuentos e IVA salen de los remitos (que los heredan del pedido); no se editan al facturar.
 - Fecha: la del día. Vencimiento: fecha + días de la primera cuota de la condición de pago del pedido/cliente (sin condición = vence el mismo día).
 - Vendedor y % de comisión vigente del vendedor quedan fijados en la factura («Vendedor: X (N %)»).
@@ -197,8 +208,8 @@ Permiso: `sales.invoice`.
 Errores:
 - «El remito R-… es de otro cliente.» / «El remito R-… está anulado.» / «El remito R-… ya está facturado.»
 - «No hay remitos pendientes de facturar» — primero hay que emitir remitos desde pedidos confirmados.
-- «Configurá el punto de venta de ARCA de la sucursal antes de facturar.» — falta configuración de la empresa (pedir a Administración).
-- «La conexión con ARCA (producción/homologación) todavía no está configurada: falta el certificado digital de la empresa.» — el comprobante queda «Esperando CAE».
+- «No hay un punto de facturación predeterminado…» / «El punto de facturación «X» está desactivado.» — revisar Configuración → Empresa → Puntos de facturación.
+- «La conexión con ARCA (producción/homologación) del punto «X» todavía no está configurada: falta el certificado digital del titular.» — el comprobante queda «Esperando CAE».
 - «La condición fiscal de la empresa no permite emitir comprobantes.»
 - «El comprobante no puede quedar en cero.»
 - «La fecha del comprobante puede estar como máximo 5 días antes o después de hoy.»
@@ -358,7 +369,7 @@ Si el crédito es un recibo, la imputación a una factura devenga la comisión d
 4. «Notas» opcional → «Crear promoción».
 
 Reglas:
-- Se aplica sola al cargar el pedido si está activa y vigente hoy, el cliente y la lista coinciden, y se cumple el mínimo. El mínimo cuenta **todas las unidades del pedido dentro del alcance** (ej.: 12 bodies de cualquier talle y color).
+- Se aplica sola al cargar el pedido si está activa y vigente hoy, el cliente y la lista coinciden, y se cumple el mínimo. El mínimo cuenta **todas las unidades del pedido dentro del alcance** (ej.: 12 bodies de cualquier talle y acabado).
 - En cada línea rige el mayor entre la promoción y el descuento general del cliente; no se acumulan. Entre varias promociones gana la de mayor %.
 - Con «Descuento manual %» cargado en el pedido, no se aplican promociones.
 - Editar o pausar no cambia pedidos ya armados («Los pedidos ya armados conservan su descuento.»). Pausar: «los pedidos nuevos ya no la toman».

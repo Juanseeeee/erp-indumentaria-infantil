@@ -4,6 +4,8 @@ import {
   PromotionUpsertSchema,
   type PromotionUpsertInput,
   CommissionSettleSchema,
+  InvoicingPointSchema,
+  type InvoicingPointInput,
   CommissionPaySchema,
   CreditNoteCreateInput,
   CreditNoteCreateSchema,
@@ -39,10 +41,14 @@ import { ReceiptsService } from './receipts.service';
 import { CommissionsService } from './commissions.service';
 import { PromotionsService } from './promotions.service';
 import { SalesPdfService } from './sales-pdf.service';
+import { InvoicingPointsService } from './invoicing-points.service';
 
 const Page = z.object({
   status: z.string().optional(),
   customerId: z.string().uuid().optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  invoicingPointId: z.string().uuid().optional(),
   kind: z.enum(['F', 'NC', 'ND']).optional(),
   pendingInvoice: zQueryBool().default(false),
   page: z.coerce.number().int().min(1).default(1),
@@ -63,6 +69,7 @@ export class SalesController {
     private readonly commissions: CommissionsService,
     private readonly promotions: PromotionsService,
     private readonly pdf: SalesPdfService,
+    private readonly points: InvoicingPointsService,
   ) {}
 
   // ─── Listas de precios ───
@@ -220,6 +227,25 @@ export class SalesController {
   @RequirePermissions('sales.deliver')
   voidDelivery(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(Reason)) b: { reason: string }) {
     return this.deliveries.void(ctx, id, b.reason);
+  }
+
+  // ─── Puntos de facturación (Caro, Fer, Eventual…) ───
+  @Get('invoicing-points')
+  @RequirePermissions('sales.view')
+  invoicingPoints(@Ctx() ctx: RequestContext, @Query('all') all?: string) {
+    return this.points.list(ctx, all === 'true');
+  }
+
+  @Post('invoicing-points')
+  @RequirePermissions('settings.company.edit')
+  createInvoicingPoint(@Ctx() ctx: RequestContext, @Body(new ZodPipe(InvoicingPointSchema)) b: InvoicingPointInput) {
+    return this.points.create(ctx, b);
+  }
+
+  @Put('invoicing-points/:id')
+  @RequirePermissions('settings.company.edit')
+  updateInvoicingPoint(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(InvoicingPointSchema)) b: InvoicingPointInput) {
+    return this.points.update(ctx, id, b);
   }
 
   // ─── Comprobantes ───

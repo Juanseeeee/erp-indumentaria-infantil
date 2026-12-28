@@ -4,10 +4,10 @@ Base de conocimiento del módulo de catálogo (modelos y variantes), materias pr
 
 ## Conceptos básicos
 
-- **Modelo**: un producto comercial (p. ej. «Body manga larga»). Tiene código, escala de talles y colores. Genera automáticamente sus **variantes** (una por combinación talle × color), cada una con SKU, código de barras y stock propios.
+- **Modelo**: un producto comercial (p. ej. «Body manga larga»). Tiene código, escala de talles y acabados. Genera automáticamente sus **variantes** (una por combinación talle × acabado), cada una con SKU, código de barras y stock propios.
 - **Material**: materia prima o insumo (telas, hilos, avíos, packaging). Se usa en las fichas técnicas y tiene stock propio.
 - **Ficha técnica**: lista de materiales de un modelo con consumo por prenda (por talle si hace falta), merma y recorrido de etapas. Es versionada.
-- **Orden de producción (OP)**: numeración `OP-00001`. Indica qué modelo y cuántas prendas por talle y color fabricar.
+- **Orden de producción (OP)**: numeración `OP-00001`. Indica qué modelo y cuántas prendas por talle y acabado fabricar.
 - **Envío a taller**: numeración `ET-000001`. **Ingreso de producción**: `IP-000001`. **Liquidación de taller**: `LT-000001`.
 - Cada **taller** (tercero con rol Taller) tiene un depósito virtual propio («Taller <razón social>», código `TALLER-<código>`), que se crea solo al darlo de alta en Terceros. Lo que se le envía queda como stock en ese depósito.
 
@@ -26,7 +26,7 @@ Base de conocimiento del módulo de catálogo (modelos y variantes), materias pr
 | `production.settle` | Liquidar talleres |
 | `techsheets.view` / `techsheets.edit` | Ver / crear y activar versiones de fichas técnicas |
 | `settings.production` | Configurar etapas, motivos de falla y tarifas de taller |
-| `settings.master.manage` | Configuración general: talles, colores, categorías, temporadas y colecciones, unidades |
+| `settings.master.manage` | Configuración general: talles, acabados, categorías, temporadas y colecciones, unidades |
 | `costs.view` | Ver costos (pestaña Costos de la OP, costo estimado de la ficha, último costo de materiales) |
 | `purchasing.order` | Botón «Pedir faltantes a Compras» de una OP |
 
@@ -34,10 +34,10 @@ Roles predefinidos relevantes: **Producción** (casi todo producción, fichas, c
 
 ---
 
-## Temporadas, colecciones, talles y colores (Configuración)
+## Temporadas, colecciones, talles y acabados (Configuración)
 
 - **Ruta**: `/configuracion` (menú Administración → «Configuración»). **Permiso**: `settings.master.manage`.
-- Pestañas relevantes: «Talles», «Colores», «Categorías», «Temporadas y colecciones», «Unidades».
+- Pestañas relevantes: «Talles», «Acabados», «Categorías», «Temporadas y colecciones», «Unidades».
 - Solo se pueden **agregar** registros (botón «Agregar»); esta pantalla no tiene edición ni borrado.
 
 ### Cómo crear una temporada y una colección
@@ -49,8 +49,8 @@ Roles predefinidos relevantes: **Producción** (casi todo producción, fichas, c
 ### Cómo crear una escala de talles
 Pestaña «Talles»: «Nombre de la escala» y «Talles (en orden, separados por coma)», p. ej. `RN, 0-3, 3-6, 6-9, 9-12`. «Agregar».
 
-### Cómo crear un color
-Pestaña «Colores»: «Código» (se usa en el SKU), «Nombre» y «Muestra» (color). «Agregar».
+### Cómo crear un acabado
+Pestaña «Acabados»: «Código» (se usa en el SKU, ej. LIS / EST) y «Nombre» (ej. «Liso», «Estampado»). «Agregar». La empresa trabaja con **Liso** y **Estampado**; se pueden sumar otros (bordado, sublimado).
 
 ### Categorías
 Pestaña «Categorías»: «Nombre» y «Para» (Productos / Materiales / Gastos). Las de Productos se usan en modelos; las de Materiales, en materiales.
@@ -68,32 +68,32 @@ Pestaña «Categorías»: «Nombre» y «Para» (Productos / Materiales / Gastos
 1. «Modelos» → «Nuevo modelo» (ruta `/catalogo/nuevo`).
 2. Completá «Código del modelo» (se pasa a mayúsculas; es el prefijo del SKU, p. ej. `BODY-ML`), «Nombre comercial», «Categoría» (opcional), «Colección» (opcional), «Material principal» (texto descriptivo; la ficha técnica real se arma en Producción), «Estado» («Activo» o «Borrador») y «Descripción».
 3. Elegí la «Escala de talles». Aparecen los «Talles a generar»: por defecto están todos seleccionados; tocá un talle para excluirlo.
-4. En «Colores» marcá uno o más colores (obligatorio: «Elegí al menos un color»).
-5. La pantalla muestra «Se van a generar N variantes (talles × colores)».
+4. En «Acabados» marcá uno o más acabados (obligatorio: «Elegí al menos un acabado», que en pantalla es «acabado»).
+5. La pantalla muestra «Se van a generar N variantes (talles × acabados)».
 6. «Crear modelo». Aviso: «Modelo creado con N variantes.» y te lleva al detalle.
 
 ### SKU y código de barras
-- El SKU de cada variante se arma con el patrón `{MODELO}-{COLOR}-{TALLE}` usando el código del modelo, el **código** del color y el código del talle; se normaliza a mayúsculas, sin acentos, y cualquier carácter que no sea letra o número se reemplaza por guion.
+- El SKU de cada variante se arma con el patrón `{MODELO}-{ACABADO}-{TALLE}` usando el código del modelo, el **código** del acabado y el código del talle; se normaliza a mayúsculas, sin acentos, y cualquier carácter que no sea letra o número se reemplaza por guion.
 - El código de barras es un EAN-13 interno generado automáticamente (empieza con `200`).
-- El nombre de cada variante es «<nombre del modelo> <color> <talle>».
+- El nombre de cada variante es «<nombre del modelo> <acabado> <talle>».
 - El código del modelo y la escala de talles **no se pueden cambiar** después de crearlo (la edición no los incluye).
 
 ### Detalle del modelo
 - **Ruta**: `/catalogo/<id>`.
-- Grilla talle × color con vistas (pestañas): «Disponible», «Físico», «Reservado», «SKU», «Código de barras». Selector de depósito («Todos los depósitos» o uno). En «Disponible», la celda se resalta si está por debajo del stock mínimo. Cada número lleva al stock/kardex de la variante.
+- Grilla talle × acabado con vistas (pestañas): «Disponible», «Físico», «Reservado», «SKU», «Código de barras». Selector de depósito («Todos los depósitos» o uno). En «Disponible», la celda se resalta si está por debajo del stock mínimo. Cada número lleva al stock/kardex de la variante.
 - «Editar datos» (`catalog.edit`): «Nombre», «Estado» (Activo / Borrador / Discontinuado), «Categoría», «Colección», «Material principal» → «Guardar». Cambiar el nombre renombra las variantes; los SKU y códigos de barras no cambian.
 - «Editar stock mínimo» → grilla editable (se puede pegar desde Excel) → «Guardar mínimos». El mínimo dispara la alerta de stock crítico.
 - «Activar o desactivar variantes»: un checkbox por SKU. Una variante inactiva no se ofrece en pedidos ni producción, pero conserva su historial.
-- «Agregar colores»: elegí los colores que el modelo todavía no tiene y tocá «Generar N variantes». Crea las combinaciones con todos los talles actuales del modelo; no duplica las existentes.
+- «Agregar acabados»: elegí los acabados que el modelo todavía no tiene y tocá «Generar N variantes». Crea las combinaciones con todos los talles actuales del modelo; no duplica las existentes.
 - La pantalla no permite agregar talles nuevos a un modelo ya creado ni editar el código de barras a mano.
 
 ### Errores frecuentes en catálogo
 - «Otro usuario modificó el modelo. Recargá.» → alguien guardó cambios mientras editabas; recargá la página y volvé a editar.
-- «Los talles elegidos no pertenecen a la escala.» / «Hay colores inexistentes.»
+- «Los talles elegidos no pertenecen a la escala.» / «Hay acabados inexistentes.» (acabados)
 - «Falta configurar la unidad "un" (unidades).» → debe existir una unidad con código `un` (Configuración → «Unidades»).
 - «Ya existe un registro con ese valor (…)» → código o SKU repetido (por ejemplo, otro modelo con el mismo código).
 
-**Importante**: si agregás un color a un modelo que ya tiene ficha técnica con líneas «Según el color de la prenda», tenés que crear una nueva versión de la ficha indicando el material para ese color; si no, al liberar una orden con ese color aparece «La ficha técnica no indica qué material usar para el color X.»
+**Importante**: si agregás un acabado a un modelo que ya tiene ficha técnica con líneas «Según el acabado (liso / estampado)», tenés que crear una nueva versión de la ficha indicando el material para ese acabado; si no, al liberar una orden con ese acabado aparece «La ficha técnica no indica qué material usar para el acabado X.»
 
 ---
 
@@ -106,7 +106,7 @@ Pestaña «Categorías»: «Nombre» y «Para» (Productos / Materiales / Gastos
 ### Cómo crear un material
 1. «Materiales» → «Nuevo material» (`/materiales/nuevo`).
 2. Campos: «Código» (se guarda en mayúsculas, ej. `TELA-INTERLOCK-BLA`), «Descripción», «Categoría», «Proveedor habitual», «Unidad de stock» (obligatoria: en esta unidad se lleva el stock y el costo), «Unidad de compra» (opcional; «Igual a la de stock» por defecto), «Stock mínimo», «Cantidad de reposición sugerida», «Código de barras», casilla «Controlar por lote / partida (recomendado en telas)».
-3. Si la unidad de stock es de longitud (p. ej. metros), aparece «Datos de tela (opcionales)»: «Ancho (cm)», «Gramaje (g/m²)», «Composición», «Color».
+3. Si la unidad de stock es de longitud (p. ej. metros), aparece «Datos de tela (opcionales)»: «Ancho (cm)», «Gramaje (g/m²)», «Composición», «Acabado (telas)».
 4. «Crear material». Aviso «Material creado.»
 
 ### Editar un material
@@ -130,7 +130,7 @@ En `/materiales/<id>`, con `materials.edit`, el mismo formulario y «Guardar cam
 ### Cómo cargar (o modificar) una ficha técnica
 1. Entrá a la ficha del modelo. Tocá «Cargar ficha» (si no tiene ninguna), «Nueva versión» (si hay una vigente; se precarga con su contenido) o «Editar borrador» (si ya hay un borrador).
 2. Tocá «Agregar material» por cada línea. En cada línea:
-   - Tipo: «Material fijo» (elegís un material) o «Según el color de la prenda» (elegís un material para cada color del modelo, p. ej. tela blanca para la prenda blanca).
+   - Tipo: «Material fijo» (elegís un material) o «Según el acabado (liso / estampado)» (elegís un material para cada acabado del modelo, p. ej. tela lisa para la prenda lisa y tela estampada para la estampada).
    - «Consumo base»: consumo por prenda en la **unidad de stock** del material.
    - Una columna por talle: consumo específico de ese talle; si queda vacía, usa el consumo base.
    - «Merma %»: entre 0 y 99. El consumo real por prenda = consumo × (1 + merma/100).
@@ -144,19 +144,29 @@ En `/materiales/<id>`, con `materials.edit`, el mismo formulario y «Guardar cam
 Con `costs.view` se ve «Costo estimado de materiales por prenda (versión vigente)» por SKU, a costo promedio actual (no incluye taller). Si algún material no tiene costo: «Hay materiales sin costo cargado: el estimado está incompleto.»
 
 ### Errores al guardar o activar la ficha
-- «La ficha necesita al menos un material» / «Elegí el material» / «Indicá el material para cada color de prenda» / «La merma debe estar entre 0 y 99 %».
+- «La ficha necesita al menos un material» / «Elegí el material» / «Indicá el material para cada acabado de prenda» / «La merma debe estar entre 0 y 99 %».
 - «La ficha usa artículos que no son materias primas.» → solo se pueden usar materiales dados de alta en Materiales.
 - «Hay consumos por talle para talles de otra escala.» / «Hay etapas inexistentes.»
 - «No hay un borrador de ficha para activar.» → primero guardá un borrador.
 - «La ficha no tiene materiales.»
-- «Falta indicar el material para: <colores>.» → en una línea «Según el color de la prenda» falta asignar material a algún color del modelo.
+- «Falta indicar el material para: <acabados>.» → en una línea «Según el acabado (liso / estampado)» falta asignar material a algún acabado del modelo.
 
 ---
 
 ## Configuración de producción
 
 - **Ruta**: `/produccion/configuracion` (menú Administración → «Config. de producción»). **Permiso**: `settings.production` (lectura con `production.view`).
-- Pestañas: «Tarifas de talleres», «Etapas», «Motivos de falla».
+- Pestañas: «Tarifas de talleres», «Etapas», «Motivos de falla», «Costos».
+
+### Costos de producción: mano de obra por minuto, corte y talleres
+- Configuración de producción → pestaña **«Costos»**: «Mano de obra propia: $ por minuto» (sueldos y cargas del personal de confección ÷ minutos trabajados en el mes) y «Gastos indirectos por prenda ($)» (luz, alquiler del taller…) → «Guardar».
+- En cada **ficha técnica**, cuadro «Mano de obra y corte»: «Minutos de mano de obra por prenda» (confección en el taller propio) y «Costo de corte por prenda ($)». Se guardan con la versión de la ficha.
+- **Costo por prenda** = materiales + corte + (minutos × $/minuto si se cose en planta, **o** la tarifa del taller si se cose afuera) + gastos indirectos.
+- La ficha muestra el desglose: corte, mano de obra propia y las tarifas vigentes de cada taller para comparar, y por variante «Materiales» y «Total en planta».
+- En la orden, pestaña «Costos»: columnas Materiales, **Corte**, **Mano de obra**, Talleres, Indirectos, Total, Unidades y Costo unitario.
+  - **Estimado** (al liberar): materiales + corte + mano de obra propia de todas las prendas planificadas (como si se cosieran en planta) + indirectos.
+  - **Real** (al cerrar): materiales consumidos + corte de **todas** las prendas ingresadas (también las de descarte, porque se cortaron igual) + mano de obra de lo **cosido en planta** + tarifa del taller × prendas aprobadas y de segunda **recibidas de talleres** + indirectos. Se reparte sobre las unidades buenas (aprobadas + segunda): las falladas cargan el costo.
+  - **Cómo se refleja el taller**: su tarifa entra al costo real recién cuando se reciben las prendas, y reemplaza a la mano de obra propia de esas prendas. Los descuentos de la liquidación al taller no cambian el costo de la orden.
 
 ### Cómo cargar la tarifa de un taller
 1. Pestaña «Tarifas de talleres».
@@ -209,7 +219,7 @@ Campo «Motivo» y «Agregar». Se usan al informar prendas con falla y en el co
 2. «Modelo» (solo modelos activos).
 3. «Materiales desde» (depósito de donde salen los materiales), «Ingresa producto terminado a» (depósito del producto terminado), «Segunda selección a» (opcional; «Sin segunda selección»; debe ser distinto del de producto terminado). Solo se listan depósitos propios activos (no de talleres).
 4. «Inicio previsto», «Entrega comprometida», «Prioridad» (Alta / Normal / Baja), «Observaciones».
-5. Cargá las cantidades en la grilla talle × color (en gris se ve el stock disponible de cada variante; se puede pegar desde Excel). Atajo: «Curva: prendas por talle y color» + «Aplicar a todos los talles» carga la misma cantidad en todas las celdas; después se corrige celda por celda («Vaciar» borra todo).
+5. Cargá las cantidades en la grilla talle × acabado (en gris se ve el stock disponible de cada variante; se puede pegar desde Excel). Atajo: «Curva: prendas por talle y acabado» + «Aplicar a todos los talles» carga la misma cantidad en todas las celdas; después se corrige celda por celda («Vaciar» borra todo).
 6. «Crear orden (N prendas)». Queda en **Borrador**: «Orden creada en borrador. Revisala y liberala para reservar materiales.»
 - Errores: «Hay variantes que no pertenecen al modelo.», «La variante <SKU> está inactiva.», «La segunda selección debe ir a un depósito distinto del de producto terminado.», «Cargá al menos una cantidad».
 - Si no elegís segunda selección, después no vas a poder ingresar prendas de segunda en esa orden (la columna queda deshabilitada).
@@ -226,11 +236,11 @@ Campo «Motivo» y «Agregar». Se usan al informar prendas con falla y en el co
 
 ### Cómo liberar una orden (reserva de materiales)
 1. En la orden en Borrador tocá «Liberar orden».
-2. El sistema: toma la versión **vigente** de la ficha técnica y la congela en la orden; calcula los materiales requeridos (consumo por talle, con merma, con el material según el color de la prenda; los materiales por unidad se redondean hacia arriba); **reserva** en el depósito de materiales lo disponible de cada uno; crea el recorrido de etapas (las de la ficha o, si no definió, todas las activas) y calcula el **costo estimado**.
+2. El sistema: toma la versión **vigente** de la ficha técnica y la congela en la orden; calcula los materiales requeridos (consumo por talle, con merma, con el material según el acabado de la prenda; los materiales por unidad se redondean hacia arriba); **reserva** en el depósito de materiales lo disponible de cada uno; crea el recorrido de etapas (las de la ficha o, si no definió, todas las activas) y calcula el **costo estimado**.
 3. Aviso: «Orden liberada: ficha congelada y materiales reservados.»
 - **Se puede liberar con faltante de materiales**: reserva lo que hay y el resto queda como faltante. Aparece el aviso «Faltan materiales: <SKU (cantidad)>…» y la columna «Faltante» de la pestaña Materiales.
 - Error «El modelo no tiene una ficha técnica activa. Cargala y activala antes de liberar la orden.» → andá a Fichas técnicas, cargá y activá una versión.
-- Error «La ficha técnica no indica qué material usar para el color X.» → creá una nueva versión de la ficha asignando material a ese color y activala.
+- Error «La ficha técnica no indica qué material usar para el acabado X.» → creá una nueva versión de la ficha asignando material a ese acabado y activala.
 
 ### Cómo pedir los faltantes a Compras
 Con faltantes, tocá «Pedir faltantes a Compras» (permiso `purchasing.order`). Se crea una solicitud de compra (origen Producción) con las cantidades que faltan (requerido pendiente − reservado − disponible libre), con fecha necesaria = inicio previsto de la orden y nota «Faltantes de OP-xxxxx». Aviso «Se creó la solicitud de compra <número>.» Si no falta nada: «La orden no tiene faltantes de materiales.» La solicitud sigue su circuito en Compras → «Solicitudes».
@@ -281,7 +291,7 @@ Con permiso `production.report` y la orden activa, cada etapa abierta tiene un b
 ### Cómo enviar a un taller (con materiales y avíos)
 1. Pestaña «Talleres» → «Nuevo envío a taller» (permiso `production.workshop`, orden activa).
 2. Elegí «Taller» y «Fecha esperada de entrega».
-3. «Prendas a confeccionar (precargado: lo pendiente de enviar)»: grilla talle × color.
+3. «Prendas a confeccionar (precargado: lo pendiente de enviar)»: grilla talle × acabado.
 4. «Materiales que viajan con el envío (pasan al depósito del taller)»: una fila por material de la orden (telas, avíos, etiquetas, etc.), precargada con lo pendiente de entregar, mostrando lo reservado. Poné en 0 lo que no viaja.
 5. «Confirmar envío». Aviso «Envío al taller registrado (remito generado).» con número `ET-…`.
 - Los materiales se **transfieren** del depósito de materiales al depósito del taller (no se consumen todavía): quedan en la columna «En taller». Se consumen recién al recibir las prendas.
@@ -298,7 +308,7 @@ Si quedan materiales de la orden en poder de talleres aparece «Materiales de es
 1. Pestaña «Ingresos y calidad» → «Registrar ingreso con control de calidad» (permiso `production.qc`, orden activa).
 2. «Origen»: «Producción interna» o «Recepción de <taller> (ET-…)» (solo envíos abiertos; por defecto se preselecciona el primero abierto).
 3. Por variante con pendiente: «Aprobadas», «Segunda», «Descarte» y «Motivo». «Pendiente» = lo enviado y no recibido (si es de taller) o lo planificado no ingresado (si es interno). **Viene precargado**: todo lo pendiente como «Aprobadas». Al cargar «Segunda» o «Descarte» en una variante, se descuenta solo de sus aprobadas. Debajo se ve el total «aprobadas · segunda · descarte».
-   - Si se informaron etapas, arriba aparece «Según las etapas, «<última etapa>» terminó con N prendas OK… y hubo M con falla». Si las aprobadas precargadas superan esas N, avisa cuántas pasar a «Segunda» o «Descarte»: hay que revisar en qué talle y color están las fallas (las etapas se informan por total, no por variante).
+   - Si se informaron etapas, arriba aparece «Según las etapas, «<última etapa>» terminó con N prendas OK… y hubo M con falla». Si las aprobadas precargadas superan esas N, avisa cuántas pasar a «Segunda» o «Descarte»: hay que revisar en qué talle y acabado están las fallas (las etapas se informan por total, no por variante).
 4. «Confirmar ingreso». Aviso «Ingreso registrado: lo aprobado ya está en stock.» Número `IP-…`.
 - **Aprobadas** → entran al depósito de producto terminado. **Segunda** → al depósito de segunda selección (si la orden no tiene, la columna está deshabilitada: «La orden no tiene depósito para segunda selección.»). **Descarte** → solo se registra, no entra a stock.
 - Las prendas entran al stock valuadas al **costo estimado** de la prenda (materiales a costo promedio actual según ficha + tarifa del taller si corresponde).
@@ -365,7 +375,7 @@ Tabla con cada cálculo: «Estimado al liberar», «Real al cerrar» o «Consumi
 
 ## Preguntas frecuentes rápidas
 
-- **«No me deja liberar la orden»** → falta ficha técnica activa del modelo, o la ficha no tiene material para algún color de la orden. No es necesario tener todo el stock: se puede liberar con faltantes.
+- **«No me deja liberar la orden»** → falta ficha técnica activa del modelo, o la ficha no tiene material para algún acabado de la orden. No es necesario tener todo el stock: se puede liberar con faltantes.
 - **«No veo el botón Liberar / Cerrar / Cancelar»** → necesitás `production.plan`; además Liberar solo aparece en Borrador, Cerrar en En curso/Terminada y Cancelar en Borrador/Liberada/En curso.
 - **«No me deja recibir del taller»** → falta la tarifa del taller para ese modelo (Config. de producción → «Tarifas de talleres»), o estás recibiendo más de lo enviado y pendiente.
 - **«No me deja cerrar»** → hay materiales en poder del taller (registrá devolución o faltante) o consumo pendiente según ficha (usá «Consumir según ficha» o cerrá con motivo).

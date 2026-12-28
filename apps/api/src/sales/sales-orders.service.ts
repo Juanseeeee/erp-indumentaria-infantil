@@ -9,6 +9,7 @@ import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, NumberingService, readSetting } from '../common/common.service';
 import { businessDate } from '../common/dates';
 import { resolveVatRate } from '../common/vat';
+import { dateRange } from '../common/date-range';
 import { StockService } from '../inventory/stock.service';
 import { AccountsService } from '../accounts/accounts.service';
 import { PricingService } from './pricing.service';
@@ -341,12 +342,14 @@ export class SalesOrdersService {
     });
   }
 
-  list(ctx: RequestContext, q: { status?: string; customerId?: string; page: number; pageSize: number }) {
+  list(ctx: RequestContext, q: { status?: string; customerId?: string; from?: string; to?: string; page: number; pageSize: number }) {
     return this.uow.run(ctx, async (tx) => {
       const where: Prisma.SalesOrderWhereInput = {
         ...(q.status === 'OPEN' ? { status: { in: OPEN_STATUSES } } : q.status ? { status: q.status as SalesOrderStatus } : {}),
         ...(q.customerId ? { customerId: q.customerId } : {}),
+        ...(dateRange(q.from, q.to) ? { orderDate: dateRange(q.from, q.to) } : {}),
       };
+      const agg = await tx.salesOrder.aggregate({ where: { ...where, status: { not: 'CANCELLED' } }, _sum: { total: true } });
       const [rows, total] = await Promise.all([
         tx.salesOrder.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize, include: { lines: true } }),
         tx.salesOrder.count({ where }),
@@ -357,6 +360,7 @@ export class SalesOrdersService {
       ]);
       return {
         total,
+        summary: { ordered: dec(agg._sum.total?.toString() ?? '0').toFixed(2) },
         rows: rows.map(({ lines, ...r }) => ({
           ...r,
           netTotal: r.netTotal.toString(),

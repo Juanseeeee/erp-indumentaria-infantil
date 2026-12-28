@@ -7,6 +7,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Truck } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { fmtDate, fmtFiscal, fmtMoney, fmtQty } from '@/lib/format';
+import { FilterSummary, PartyFilter, usePartyFilter } from '@/components/list-filters';
 import { DataTable } from '@/components/data-table';
 import { Badge, EmptyState, PageHeader, Select } from '@/components/ui';
 
@@ -26,9 +27,10 @@ export default function DeliveriesPage() {
   const router = useRouter();
   const [filter, setFilter] = useState('pending');
   const [page, setPage] = useState(1);
+  const pf = usePartyFilter();
   const { data, isLoading } = useQuery({
-    queryKey: ['deliveries', filter, page],
-    queryFn: () => api.get<{ total: number; rows: Row[] }>(`/sales/deliveries${qs({ pendingInvoice: filter === 'pending' || undefined, page, pageSize: 50 })}`),
+    queryKey: ['deliveries', filter, page, pf.value],
+    queryFn: () => api.get<{ total: number; rows: Row[]; summary?: undefined }>(`/sales/deliveries${qs({ pendingInvoice: filter === 'pending' || undefined, page, pageSize: 50, customerId: pf.value.partyId || undefined, from: pf.value.from || undefined, to: pf.value.to || undefined })}`),
   });
   const columns: ColumnDef<Row, unknown>[] = [
     { accessorKey: 'number', header: 'Remito', cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
@@ -53,6 +55,9 @@ export default function DeliveriesPage() {
   return (
     <div>
       <PageHeader title="Remitos" description="Cada remito descuenta el stock. Se facturan uno por uno o agrupados desde Comprobantes." />
+      <div className="mb-3">
+        <PartyFilter role="CUSTOMER" tour="remitos-filtro-cliente" value={pf.value} onChange={(v) => { pf.setValue(v); setPage(1); }} />
+      </div>
       <DataTable
         id="deliveries"
         columns={columns}

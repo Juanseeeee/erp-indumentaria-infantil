@@ -9,11 +9,13 @@ import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, readSetting } from '../common/common.service';
 import { businessDate } from '../common/dates';
 import { resolveVatRate } from '../common/vat';
+import { dateRange } from '../common/date-range';
 import { StockService } from '../inventory/stock.service';
 import { AccountsService } from '../accounts/accounts.service';
 import { AllocationsService } from '../accounts/allocations.service';
 import { ArcaService } from './arca.service';
 import { CommissionsService } from './commissions.service';
+import { InvoicingPointsService } from './invoicing-points.service';
 
 export const docLabel = (d: { docType: string; pointOfSale: number; number: number | null }) =>
   `${d.docType} ${String(d.pointOfSale).padStart(5, '0')}-${d.number ? String(d.number).padStart(8, '0') : '(sin número)'}`;
@@ -46,6 +48,7 @@ export class SalesInvoicesService {
     private readonly allocations: AllocationsService,
     private readonly arca: ArcaService,
     private readonly commissions: CommissionsService,
+    private readonly points: InvoicingPointsService,
   ) {}
 
   private async pointOfSale(tx: Tx, companyId: string) {
@@ -66,7 +69,7 @@ export class SalesInvoicesService {
   private async createPending(
     tx: Tx,
     ctx: RequestContext,
-    h: { partyId: string; docType: string; pointOfSale: number; issueDate: Date; dueDate: Date | null; sourceType: string; notes: string | null; relatedDocumentId?: string | null; sellerUserId?: string | null; commissionPct?: string | null; returnWarehouseId?: string | null },
+    h: { partyId: string; invoicingPointId: string; docType: string; pointOfSale: number; issueDate: Date; dueDate: Date | null; sourceType: string; notes: string | null; relatedDocumentId?: string | null; sellerUserId?: string | null; commissionPct?: string | null; returnWarehouseId?: string | null },
     lines: DraftLine[],
   ) {
     const totals = salesTotals(lines);
@@ -76,6 +79,7 @@ export class SalesInvoicesService {
         companyId: ctx.companyId,
         direction: 'SALE',
         partyId: h.partyId,
+        invoicingPointId: h.invoicingPointId,
         docType: h.docType,
         pointOfSale: h.pointOfSale,
         number: null,
@@ -127,10 +131,12 @@ export class SalesInvoicesService {
           if (n.status !== 'ISSUED') throw new DomainError(ErrorCodes.VALIDACION, `El remito ${n.number} está anulado.`);
           if (n.invoiceId) throw new DomainError(ErrorCodes.DUPLICADO, `El remito ${n.number} ya está facturado.`, 409);
         }
-        const [customer, company] = await Promise.all([
+        const [customer, point] = await Promise.all([
           tx.party.findUniqueOrThrow({ where: { id: input.customerId } }),
-          tx.company.findUniqueOrThrow({ where: { id: ctx.companyId } }),
+          this.points.resolve(tx, input.invoicingPointId),
         ]);
+        // Punto interno («eventual»): comprobante X sin CAE. ARCA: letra según la condición del titular y del cliente.
+        const letter = point.kind === 'INTERNAL' ? 'X' : invoiceLetter(point.taxCondition!, customer.taxCondition as TaxCond);
         const issueDate = input.issueDate ?? businessDate();
         this.assertIssueDate(issueDate);
         const items = await tx.item.findMany({ where: { id: { in: notes.flatMap((n) => n.lines.map((l) => l.itemId)) } }, select: { id: true, sku: true, name: true } });
@@ -155,8 +161,9 @@ export class SalesInvoicesService {
           ctx,
           {
             partyId: customer.id,
-            docType: salesDocType('F', invoiceLetter(company.taxCondition, customer.taxCondition as TaxCond)),
-            pointOfSale: await this.pointOfSale(tx, ctx.companyId),
+            invoicingPointId: point.id,
+            docType: salesDocType('F', letter),
+            pointOfSale: point.pointOfSale,
             issueDate,
             dueDate: await this.accounts.defaultDueDate(tx, customer.id, issueDate, 'CUSTOMER', order?.paymentTermId),
             sourceType: 'DELIVERY_NOTES',
@@ -167,7 +174,7 @@ export class SalesInvoicesService {
           lines,
         );
         await tx.deliveryNote.updateMany({ where: { id: { in: ids } }, data: { invoiceId: doc.id } });
-        await this.audit.log(tx, ctx, { entity: 'fiscal_document', entityId: doc.id, action: 'create', diff: { docType: doc.docType, total: doc.total.toString(), deliveries: notes.map((n) => n.number) } });
+        await this.audit.log(tx, ctx, { entity: 'fiscal_document', entityId: doc.id, action: 'create', diff: { docType: doc.docType, point: point.name, total: doc.total.toString(), deliveries: notes.map((n) => n.number) } });
         return doc;
       },
       { idempotent: true },
@@ -217,6 +224,7 @@ export class SalesInvoicesService {
           ctx,
           {
             partyId: inv.partyId,
+            invoicingPointId: await this.pointOf(tx, inv),
             docType: salesDocType('NC', docLetter(inv.docType)),
             pointOfSale: inv.pointOfSale,
             issueDate,
@@ -250,7 +258,7 @@ export class SalesInvoicesService {
         const doc = await this.createPending(
           tx,
           ctx,
-          { partyId: inv.partyId, docType: salesDocType('ND', docLetter(inv.docType)), pointOfSale: inv.pointOfSale, issueDate, dueDate: issueDate, sourceType: 'DEBIT_NOTE', notes: input.reason, relatedDocumentId: inv.id },
+          { partyId: inv.partyId, invoicingPointId: await this.pointOf(tx, inv), docType: salesDocType('ND', docLetter(inv.docType)), pointOfSale: inv.pointOfSale, issueDate, dueDate: issueDate, sourceType: 'DEBIT_NOTE', notes: input.reason, relatedDocumentId: inv.id },
           await Promise.all(input.concepts.map(async (c) => ({ itemId: null, description: c.description, qty: '1', unitPrice: c.net, discountPct: '0', vatRate: await resolveVatRate(tx, ctx, c.vatRate) }))),
         );
         await this.audit.log(tx, ctx, { entity: 'fiscal_document', entityId: doc.id, action: 'create', diff: { docType: doc.docType, total: doc.total.toString(), invoice: docLabel(inv) }, reason: input.reason });
@@ -272,10 +280,12 @@ export class SalesInvoicesService {
         const doc = await tx.fiscalDocument.findUnique({ where: { id }, include: { lines: true } });
         if (!doc || doc.direction !== 'SALE') throw new DomainError(ErrorCodes.NO_ENCONTRADO, 'El comprobante no existe.', 404);
         if (doc.status !== 'PENDING_AUTH') return this.detailInTx(tx, id);
-        // Serializa la numeración por punto de venta y tipo (como exige ARCA: correlativo y sin huecos).
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`arca:${ctx.companyId}:${doc.pointOfSale}:${doc.docType}`}))`;
-        const provider = await this.arca.provider(tx, ctx.companyId);
-        const number = (await provider.lastAuthorized(tx, ctx.companyId, doc.pointOfSale, doc.docType)) + 1;
+        const point = await this.points.resolve(tx, doc.invoicingPointId);
+        // Serializa la numeración por punto de facturación y tipo (como exige ARCA: correlativo y sin huecos).
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`arca:${point.id}:${doc.pointOfSale}:${doc.docType}`}))`;
+        if (point.kind === 'INTERNAL') return this.postInternal(tx, ctx, doc, point);
+        const provider = await this.arca.provider(tx, ctx.companyId, point);
+        const number = (await provider.lastAuthorized(tx, point, doc.docType)) + 1;
         const [party, company, related] = await Promise.all([
           tx.party.findUniqueOrThrow({ where: { id: doc.partyId } }),
           tx.company.findUniqueOrThrow({ where: { id: ctx.companyId } }),
@@ -292,7 +302,7 @@ export class SalesInvoicesService {
           otherTaxes: doc.otherTaxes.toString(),
           total: doc.total.toString(),
           lines: doc.lines.map((l) => ({ vatRate: l.vatRate.toString(), net: l.net.toString(), vat: l.vat.toString() })),
-          associated: related ? { docType: related.docType, pointOfSale: related.pointOfSale, number: related.number!, issuerCuit: company.cuit, issueDate: related.issueDate } : null,
+          associated: related ? { docType: related.docType, pointOfSale: related.pointOfSale, number: related.number!, issuerCuit: point.cuit ?? company.cuit, issueDate: related.issueDate } : null,
         });
         const result = await provider.authorize(tx, ctx.companyId, request, doc.id);
         if (!result.approved) {
@@ -307,25 +317,48 @@ export class SalesInvoicesService {
           where: { id },
           data: { status: 'POSTED', number, cae: result.cae!, caeDueDate: result.caeDueDate!, arcaMode: provider.mode, arcaResult: { messages: result.messages } as Prisma.InputJsonValue },
         });
-        const label = docLabel({ ...doc, number });
-        const kind = docKind(doc.docType);
-        const entry = await this.accounts.post(tx, ctx, {
-          partyId: doc.partyId,
-          accountType: 'RECEIVABLE',
-          entryType: kind === 'F' ? 'INVOICE' : kind === 'NC' ? 'CREDIT_NOTE' : 'DEBIT_NOTE',
-          sourceDocType: 'FISCAL_DOCUMENT',
-          sourceDocId: id,
-          description: label,
-          date: doc.issueDate,
-          dueDate: doc.dueDate,
-          amount: dec(doc.total.toString()).times(receivableSign(doc.docType)).toString(),
-        });
-        if (kind === 'NC') await this.afterCreditNote(tx, ctx, doc, entry.id, label);
-        await this.audit.log(tx, ctx, { entity: 'fiscal_document', entityId: id, action: 'authorize', diff: { label, cae: result.cae, mode: provider.mode } });
+        await this.afterPosted(tx, ctx, doc, number);
+        await this.audit.log(tx, ctx, { entity: 'fiscal_document', entityId: id, action: 'authorize', diff: { label: docLabel({ ...doc, number }), point: point.name, cae: result.cae, mode: provider.mode } });
         return this.detailInTx(tx, id);
       },
       { timeoutMs: 60_000 },
     );
+  }
+
+  /** Punto de un comprobante (los anteriores a los puntos de facturación usan el predeterminado). */
+  private async pointOf(tx: Tx, doc: { invoicingPointId: string | null }) {
+    return doc.invoicingPointId ?? (await this.points.resolve(tx, null)).id;
+  }
+
+  /** Comprobante interno (punto «eventual»): numeración propia, sin CAE ni validez fiscal. */
+  private async postInternal(tx: Tx, ctx: RequestContext, doc: Prisma.FiscalDocumentGetPayload<{ include: { lines: true } }>, point: { id: string; name: string }) {
+    const last = await tx.fiscalDocument.aggregate({ where: { direction: 'SALE', invoicingPointId: point.id, docType: doc.docType, number: { not: null } }, _max: { number: true } });
+    const number = (last._max.number ?? 0) + 1;
+    await tx.fiscalDocument.update({
+      where: { id: doc.id },
+      data: { status: 'POSTED', number, cae: null, caeDueDate: null, arcaMode: 'INTERNAL', arcaResult: { messages: ['Comprobante interno: no se informa a ARCA.'] } as Prisma.InputJsonValue },
+    });
+    await this.afterPosted(tx, ctx, doc, number);
+    await this.audit.log(tx, ctx, { entity: 'fiscal_document', entityId: doc.id, action: 'post_internal', diff: { label: docLabel({ ...doc, number }), point: point.name } });
+    return this.detailInTx(tx, doc.id);
+  }
+
+  /** Lo común a todo comprobante emitido: cuenta corriente del cliente y, si es nota de crédito, devolución e imputación. */
+  private async afterPosted(tx: Tx, ctx: RequestContext, doc: Prisma.FiscalDocumentGetPayload<{ include: { lines: true } }>, number: number) {
+    const label = docLabel({ ...doc, number });
+    const kind = docKind(doc.docType);
+    const entry = await this.accounts.post(tx, ctx, {
+      partyId: doc.partyId,
+      accountType: 'RECEIVABLE',
+      entryType: kind === 'F' ? 'INVOICE' : kind === 'NC' ? 'CREDIT_NOTE' : 'DEBIT_NOTE',
+      sourceDocType: 'FISCAL_DOCUMENT',
+      sourceDocId: doc.id,
+      description: label,
+      date: doc.issueDate,
+      dueDate: doc.dueDate,
+      amount: dec(doc.total.toString()).times(receivableSign(doc.docType)).toString(),
+    });
+    if (kind === 'NC') await this.afterCreditNote(tx, ctx, doc, entry.id, label);
   }
 
   /** Devolución: reingresa la mercadería al costo de salida. Luego aplica la nota a la factura. */
@@ -361,11 +394,13 @@ export class SalesInvoicesService {
 
   // ─── Consultas ───
 
-  list(ctx: RequestContext, q: { customerId?: string; status?: string; kind?: string; page: number; pageSize: number }) {
+  list(ctx: RequestContext, q: { customerId?: string; status?: string; kind?: string; from?: string; to?: string; invoicingPointId?: string; page: number; pageSize: number }) {
     return this.uow.run(ctx, async (tx) => {
       const where: Prisma.FiscalDocumentWhereInput = {
         direction: 'SALE',
         ...(q.customerId ? { partyId: q.customerId } : {}),
+        ...(dateRange(q.from, q.to) ? { issueDate: dateRange(q.from, q.to) } : {}),
+        ...(q.invoicingPointId ? { invoicingPointId: q.invoicingPointId } : {}),
         ...(q.status ? { status: q.status as never } : {}),
         ...(q.kind === 'F' ? { docType: { startsWith: 'F' } } : q.kind === 'NC' ? { docType: { startsWith: 'NC' } } : q.kind === 'ND' ? { docType: { startsWith: 'ND' } } : {}),
       };
@@ -373,12 +408,23 @@ export class SalesInvoicesService {
         tx.fiscalDocument.findMany({ where, orderBy: [{ createdAt: 'desc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
         tx.fiscalDocument.count({ where }),
       ]);
-      const [parties, entries] = await Promise.all([
+      const [parties, entries, points] = await Promise.all([
         tx.party.findMany({ where: { id: { in: rows.map((r) => r.partyId) } }, select: { id: true, legalName: true } }),
         tx.accountEntry.findMany({ where: { sourceDocType: 'FISCAL_DOCUMENT', sourceDocId: { in: rows.map((r) => r.id) } }, select: { sourceDocId: true, openAmount: true } }),
+        tx.invoicingPoint.findMany({ select: { id: true, name: true, kind: true } }),
       ]);
+      // Resumen de todo lo filtrado (no solo la página): facturado, acreditado y pendiente de cobro.
+      const all = await tx.fiscalDocument.findMany({ where: { ...where, status: 'POSTED' }, select: { id: true, docType: true, total: true } });
+      const open = await tx.accountEntry.aggregate({ where: { sourceDocType: 'FISCAL_DOCUMENT', sourceDocId: { in: all.map((d) => d.id) } }, _sum: { openAmount: true } });
+      const sumOf = (pred: (t: string) => boolean) => all.filter((d) => pred(d.docType)).reduce((a, d) => a.plus(d.total.toString()), dec(0)).toFixed(2);
+      const summary = {
+        invoiced: sumOf((t) => !t.startsWith('NC')),
+        credited: sumOf((t) => t.startsWith('NC')),
+        open: dec(open._sum.openAmount?.toString() ?? '0').toFixed(2),
+      };
       return {
         total,
+        summary,
         rows: rows.map((r) => ({
           ...r,
           netTotal: r.netTotal.toString(),
@@ -386,6 +432,7 @@ export class SalesInvoicesService {
           total: r.total.toString(),
           label: SALES_DOC_LABELS[r.docType] ?? r.docType,
           party: parties.find((p) => p.id === r.partyId)?.legalName,
+          invoicingPoint: points.find((p) => p.id === r.invoicingPointId) ?? null,
           openAmount: entries.find((e) => e.sourceDocId === r.id)?.openAmount.toString() ?? null,
         })),
       };
@@ -399,6 +446,7 @@ export class SalesInvoicesService {
   private async detailInTx(tx: Tx, id: string) {
     const d = await tx.fiscalDocument.findUnique({ where: { id }, include: { lines: true } });
     if (!d || d.direction !== 'SALE') throw new DomainError(ErrorCodes.NO_ENCONTRADO, 'El comprobante no existe.', 404);
+    const point = d.invoicingPointId ? await tx.invoicingPoint.findUnique({ where: { id: d.invoicingPointId } }) : null;
     const [party, company, deliveries, related, children, entry, seller, items] = await Promise.all([
       tx.party.findUnique({ where: { id: d.partyId }, select: { id: true, code: true, legalName: true, taxId: true, taxIdType: true, taxCondition: true, addresses: true } }),
       tx.company.findUnique({ where: { id: d.companyId }, select: { legalName: true, tradeName: true, cuit: true, address: true, taxCondition: true } }),
@@ -425,7 +473,12 @@ export class SalesInvoicesService {
       commissionPct: d.commissionPct?.toString() ?? null,
       label: SALES_DOC_LABELS[d.docType] ?? d.docType,
       party,
-      company,
+      // Emisor: el titular del punto de facturación (Caro, Fer…); si no tiene, la empresa.
+      company:
+        point && point.kind === 'ARCA'
+          ? { legalName: point.legalName, tradeName: company?.tradeName ?? null, cuit: point.cuit!, address: point.address ?? company?.address ?? null, taxCondition: point.taxCondition!, grossIncome: point.grossIncome, activityStart: point.activityStart }
+          : company,
+      invoicingPoint: point ? { id: point.id, name: point.name, kind: point.kind } : null,
       deliveries,
       related,
       children: children.map((c) => ({ ...c, total: c.total.toString(), label: SALES_DOC_LABELS[c.docType] })),

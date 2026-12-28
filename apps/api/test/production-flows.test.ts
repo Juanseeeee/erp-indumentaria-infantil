@@ -311,6 +311,38 @@ describe('casos borde de producción', () => {
     expect(sheet.body.sheet.versions.map((v: { status: string }) => v.status)).toEqual(['ACTIVE', 'ARCHIVED']);
   });
 
+  it('mano de obra por minuto y corte por prenda entran al costo estimado y al real', async () => {
+    await admin.put('/production/config/costs', { laborCostPerMinute: '50', overheadPerUnit: '0' }).expect(200);
+    expect((await admin.get('/production/config').expect(200)).body.costs).toEqual({ laborCostPerMinute: '50', overheadPerUnit: '0' });
+    await admin
+      .put(`/production/tech-sheets/${ids.product}/draft`, {
+        laborMinutes: '12',
+        cutCost: '300',
+        materials: [
+          { byGarmentColor: true, colorMap: { [ROSA()]: ids.telaRosa, [BLANCO()]: ids.telaBlanca }, qtyPerUnit: '0.5', wastePct: '0' },
+          { materialItemId: ids.broche, qtyPerUnit: '3' },
+        ],
+      })
+      .expect(200);
+    await admin.post(`/production/tech-sheets/${ids.product}/activate`).expect(201);
+    // Ficha: 12 min × $50 = $600 de mano de obra + $300 de corte por prenda.
+    const sheet = (await admin.get(`/production/tech-sheets/${ids.product}`).expect(200)).body;
+    expect(sheet.estimate.perUnit).toMatchObject({ labor: '600', cutting: '300' });
+
+    const op = await newOrder([{ variantItemId: variant(3, ROSA()), qty: '2' }]);
+    await admin.post(`/production/orders/${op}/release`).expect(201);
+    const est = (await admin.get(`/production/orders/${op}`).expect(200)).body.costs.find((c: { kind: string }) => c.kind === 'ESTIMATED');
+    expect([est.labor, est.cutting]).toEqual(['1200', '600']);
+    expect(Number(est.total)).toBeCloseTo(Number(est.materials) + 1800, 2);
+
+    // Confeccionado en planta: mano de obra propia + corte (las 2 prendas, aunque una sea descarte).
+    await admin.post(`/production/orders/${op}/output`, { lines: [{ variantItemId: variant(3, ROSA()), approvedQty: '1', scrapQty: '1' }] }).expect(201);
+    const closed = (await admin.post(`/production/orders/${op}/close`, { acceptPendingConsumption: true, reason: 'prueba de costos' }).expect(201)).body.cost;
+    expect([closed.labor, closed.cutting, closed.goodUnits]).toEqual(['1200', '600', '1']);
+    expect(Number(closed.total)).toBeCloseTo(Number(closed.materials) + 1800, 2);
+    await admin.put('/production/config/costs', { laborCostPerMinute: '0', overheadPerUnit: '0' }).expect(200);
+  });
+
   it('no se puede liberar sin ficha activa ni con un color sin material', async () => {
     const other = (await admin.post('/catalog/products', { code: 'MANTA', name: 'Manta', sizeScaleId: t.sizeScaleId, colorIds: [ROSA()], sizeIds: [t.sizeIds[0]] }).expect(201)).body.id;
     const m = (await admin.get(`/catalog/products/${other}/matrix`).expect(200)).body.cells[0].itemId;

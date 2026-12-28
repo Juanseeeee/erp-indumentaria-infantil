@@ -11,6 +11,7 @@ import {
 import type { Tx } from '../prisma/prisma.service';
 import { can, RequestContext } from '../common/context';
 import { defaultVatRate, resolveVatRate } from '../common/vat';
+import { dateRange } from '../common/date-range';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, NumberingService } from '../common/common.service';
 import { StockService } from '../inventory/stock.service';
@@ -465,15 +466,26 @@ export class PurchasingService {
     });
   }
 
-  listInvoices(ctx: RequestContext, q: { supplierId?: string; page: number; pageSize: number }) {
+  listInvoices(ctx: RequestContext, q: { supplierId?: string; from?: string; to?: string; page: number; pageSize: number }) {
     return this.uow.run(ctx, async (tx) => {
-      const where: Prisma.FiscalDocumentWhereInput = { direction: 'PURCHASE', ...(q.supplierId ? { partyId: q.supplierId } : {}) };
+      const where: Prisma.FiscalDocumentWhereInput = {
+        direction: 'PURCHASE',
+        ...(q.supplierId ? { partyId: q.supplierId } : {}),
+        ...(dateRange(q.from, q.to) ? { issueDate: dateRange(q.from, q.to) } : {}),
+      };
+      const all = await tx.fiscalDocument.findMany({ where: { ...where, status: 'POSTED' }, select: { id: true, docType: true, total: true } });
+      const open = await tx.accountEntry.aggregate({ where: { sourceDocType: 'FISCAL_DOCUMENT', sourceDocId: { in: all.map((d) => d.id) } }, _sum: { openAmount: true } });
+      const summary = {
+        invoiced: all.filter((d) => !d.docType.startsWith('NC')).reduce((a, d) => a.plus(d.total.toString()), dec(0)).toFixed(2),
+        credited: all.filter((d) => d.docType.startsWith('NC')).reduce((a, d) => a.plus(d.total.toString()), dec(0)).toFixed(2),
+        open: dec(open._sum.openAmount?.toString() ?? '0').abs().toFixed(2),
+      };
       const [rows, total] = await Promise.all([
         tx.fiscalDocument.findMany({ where, orderBy: { issueDate: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
         tx.fiscalDocument.count({ where }),
       ]);
       const parties = await tx.party.findMany({ where: { id: { in: rows.map((r) => r.partyId) } }, select: { id: true, legalName: true } });
-      return { total, rows: rows.map((r) => ({ ...r, party: parties.find((p) => p.id === r.partyId)?.legalName })) };
+      return { total, summary, rows: rows.map((r) => ({ ...r, party: parties.find((p) => p.id === r.partyId)?.legalName })) };
     });
   }
 

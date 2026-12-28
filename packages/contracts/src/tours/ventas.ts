@@ -28,7 +28,7 @@ export const TOURS_VENTAS: Tour[] = [
         route: '/ventas/pedidos/nuevo',
         target: 'pedido-nuevo-articulos',
         title: 'Cargá los artículos',
-        body: 'Elegí un «Modelo» y escribí las cantidades en la grilla talle × color (en gris, lo disponible). Repetí con cada modelo.',
+        body: 'Elegí un «Modelo» y escribí las cantidades en la grilla talle × acabado (en gris, lo disponible). Repetí con cada modelo.',
       },
       {
         route: '/ventas/pedidos/nuevo',
@@ -109,7 +109,7 @@ export const TOURS_VENTAS: Tour[] = [
     id: 'venta-cargar-pedido',
     area: 'Ventas',
     title: 'Cargar un pedido de venta',
-    description: 'Cómo armar un pedido: cliente, depósito, lista de precios, grilla talle × color y confirmación.',
+    description: 'Cómo armar un pedido: cliente, depósito, lista de precios, grilla talle × acabado y confirmación.',
     permissions: ['sales.order'],
     keywords: ['nuevo pedido', 'cargar pedido', 'hacer un pedido', 'tomar pedido', 'nota de pedido', 'orden de venta', 'pedido de cliente', 'grilla de talles', 'curva', 'pegar desde excel', 'vender', 'reservar stock'],
     steps: [
@@ -142,7 +142,7 @@ export const TOURS_VENTAS: Tour[] = [
         route: '/ventas/pedidos/nuevo',
         target: 'pedido-nuevo-articulos',
         title: 'Modelo y grilla',
-        body: 'Con cliente y lista elegidos aparece «Modelo». Elegilo y cargá cantidades en la grilla talle × color: en gris ves lo disponible. Podés pegar desde Excel (filas = colores, columnas = talles) y moverte con flechas o Enter.',
+        body: 'Con cliente y lista elegidos aparece «Modelo». Elegilo y cargá cantidades en la grilla talle × acabado: en gris ves lo disponible. Podés pegar desde Excel (filas = acabados, columnas = talles) y moverte con flechas o Enter.',
       },
       {
         route: '/ventas/pedidos/nuevo',
@@ -603,6 +603,12 @@ export const TOURS_VENTAS: Tour[] = [
       },
       {
         route: '/ventas/comprobantes/nuevo',
+        target: 'factura-nueva-punto',
+        title: 'Punto de facturación',
+        body: 'Elegí desde qué titular se factura: **Caro** o **Fer** (cada uno con su CUIT, factura C) o **Eventual** (comprobante X, sin ARCA). Viene el predeterminado.',
+      },
+      {
+        route: '/ventas/comprobantes/nuevo',
         target: 'factura-nueva-cliente',
         title: 'Cliente',
         body: 'Elegí el cliente: se listan sus remitos pendientes de facturar.',
@@ -623,7 +629,35 @@ export const TOURS_VENTAS: Tour[] = [
         route: '/ventas/comprobantes/nuevo',
         target: 'factura-nueva-emitir',
         title: 'Emitir factura',
-        body: 'Tocá «Emitir factura»: se pide el CAE a ARCA. Puede quedar autorizada, rechazada (los remitos quedan libres) o «Esperando CAE» (reintentás desde el comprobante).',
+        body: 'Tocá «Emitir factura»: se pide el CAE a ARCA con el CUIT del punto elegido. Puede quedar autorizada, rechazada (los remitos quedan libres) o «Esperando CAE». En el punto eventual sale el comprobante X al instante, sin ARCA.',
+      },
+    ],
+  },
+  {
+    id: 'venta-filtrar-por-cliente',
+    area: 'Ventas',
+    title: 'Ver cuánto compró o debe un cliente',
+    description: 'Filtrar comprobantes, pedidos, remitos o cobros por cliente y fechas, con los totales.',
+    permissions: ['sales.view'],
+    keywords: ['filtrar por cliente', 'cuanto debe', 'cuanto compro', 'cuanto me debe', 'facturado a un cliente', 'compras de un cliente', 'deuda de un cliente', 'buscar por cliente', 'filtro cliente', 'total por cliente'],
+    steps: [
+      {
+        route: '/ventas/comprobantes',
+        target: 'comprobantes-filtro-cliente',
+        title: 'Cliente y fechas',
+        body: 'Elegí el cliente y, si querés, un rango «Desde» / «Hasta». Lo mismo está en Pedidos, Remitos y Cobros.',
+      },
+      {
+        route: '/ventas/comprobantes',
+        target: 'comprobantes-resumen',
+        title: 'Los totales',
+        body: '«Facturado», «Notas de crédito» y «Pendiente de cobro» de todo lo filtrado (no solo de la página). El detalle completo de la deuda está en Cuentas a cobrar.',
+      },
+      {
+        route: '/ventas/comprobantes',
+        target: 'comprobantes-filtro-punto',
+        title: 'Por punto de facturación',
+        body: 'Para ver por separado lo de Caro, lo de Fer o lo eventual (comprobantes X).',
       },
     ],
   },
@@ -1040,7 +1074,7 @@ export const TOURS_VENTAS: Tour[] = [
         route: '/ventas/promociones',
         target: 'promocion-form-minimo',
         title: 'Mínimo de unidades',
-        body: 'Cuenta todas las unidades del pedido dentro del alcance (ej.: 12 bodies de cualquier talle y color). 0 = sin mínimo.',
+        body: 'Cuenta todas las unidades del pedido dentro del alcance (ej.: 12 bodies de cualquier talle y acabado). 0 = sin mínimo.',
       },
       {
         route: '/ventas/promociones',

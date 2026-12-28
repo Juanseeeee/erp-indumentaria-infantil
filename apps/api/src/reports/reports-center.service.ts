@@ -188,7 +188,11 @@ export class ReportsCenterService {
       customer: { key: Prisma.sql`pa.id::text`, label: Prisma.sql`pa.legal_name`, code: Prisma.sql`pa.tax_id`, title: 'Cliente' },
       seller: { key: Prisma.sql`u.id::text`, label: Prisma.sql`COALESCE(u.name, 'Sin vendedor asignado')`, code: Prisma.sql`NULL::text`, title: 'Vendedor' },
       product: { key: Prisma.sql`p.id::text`, label: Prisma.sql`COALESCE(p.name, 'Otros conceptos (fletes, bonificaciones)')`, code: Prisma.sql`p.code`, title: 'Modelo' },
+      point: { key: Prisma.sql`ip.id::text`, label: Prisma.sql`COALESCE(ip.name, 'Sin punto')`, code: Prisma.sql`CASE WHEN ip.kind = 'INTERNAL' THEN 'Interno (X)' ELSE ip.cuit END`, title: 'Punto de facturación' },
     }[g]!;
+    // Lo eventual (comprobante X, sin ARCA) se puede ver aparte de lo facturado en ARCA.
+    const scope = String(p.scope ?? 'all');
+    const scopeSql = scope === 'arca' ? Prisma.sql`AND COALESCE(ip.kind, 'ARCA') = 'ARCA'` : scope === 'internal' ? Prisma.sql`AND ip.kind = 'INTERNAL'` : Prisma.empty;
     const rows = await tx.$queryRaw<{ key: string | null; label: string; code: string | null; docs: bigint; units: string; net: string }[]>`
       SELECT ${dim.key} AS key, ${dim.label} AS label, ${dim.code} AS code, COUNT(DISTINCT d.id) AS docs,
              SUM(${UNITS_SQL})::text AS units, ROUND(SUM(${NET_SQL}), 2)::text AS net
@@ -198,12 +202,14 @@ export class ReportsCenterService {
       LEFT JOIN users u ON u.id = d.seller_user_id
       LEFT JOIN product_variants v ON v.item_id = l.item_id
       LEFT JOIN products p ON p.id = v.product_id
-      WHERE d.direction = 'SALE' AND d.status = 'POSTED' AND d.issue_date BETWEEN ${p.from}::date AND ${p.to}::date
+      LEFT JOIN invoicing_points ip ON ip.id = d.invoicing_point_id
+      WHERE d.direction = 'SALE' AND d.status = 'POSTED' AND d.issue_date BETWEEN ${p.from}::date AND ${p.to}::date ${scopeSql}
       GROUP BY 1, 2, 3
       ORDER BY ${g === 'month' ? Prisma.sql`1` : Prisma.sql`SUM(${NET_SQL}) DESC`}`;
     const [count] = await tx.$queryRaw<{ docs: bigint }[]>`
       SELECT COUNT(*) AS docs FROM fiscal_documents d
-      WHERE d.direction = 'SALE' AND d.status = 'POSTED' AND d.issue_date BETWEEN ${p.from}::date AND ${p.to}::date`;
+      LEFT JOIN invoicing_points ip ON ip.id = d.invoicing_point_id
+      WHERE d.direction = 'SALE' AND d.status = 'POSTED' AND d.issue_date BETWEEN ${p.from}::date AND ${p.to}::date ${scopeSql}`;
     const total = rows.reduce((a, r) => a.plus(D(r.net)), D(0));
     const out = rows.map((r) => ({
       label: g === 'month' ? `${MONTHS[Number(r.label.slice(5, 7)) - 1]} ${r.label.slice(0, 4)}` : r.label,
@@ -214,7 +220,7 @@ export class ReportsCenterService {
       share: pct(r.net, total),
     }));
     return {
-      columns: [col('label', dim.title), ...(g === 'customer' ? [col('code', 'CUIT')] : g === 'product' ? [col('code', 'Código')] : []), col('docs', 'Comprobantes', 'int'), col('units', 'Unidades', 'qty'), col('net', 'Neto', 'money'), col('share', '% del total', 'pct')],
+      columns: [col('label', dim.title), ...(g === 'customer' ? [col('code', 'CUIT')] : g === 'product' ? [col('code', 'Código')] : g === 'point' ? [col('code', 'CUIT')] : []), col('docs', 'Comprobantes', 'int'), col('units', 'Unidades', 'qty'), col('net', 'Neto', 'money'), col('share', '% del total', 'pct')],
       rows: out,
       totals: { label: 'Total', docs: Number(count?.docs ?? 0), units: sum(out, 'units').toString(), net: total.toFixed(2), share: out.length ? 100 : null },
       notes: ['Neto de IVA: facturas y notas de débito menos notas de crédito vigentes. Las notas de crédito solo restan unidades cuando hubo devolución.'],

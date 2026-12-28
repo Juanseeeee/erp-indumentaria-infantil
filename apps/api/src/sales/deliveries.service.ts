@@ -5,6 +5,7 @@ import { DomainError, ErrorCodes, dec, roundUnitCost } from '@erp/domain-core';
 import { orderStatusFromLines, salesTotals } from '@erp/domain-sales';
 import type { Tx } from '../prisma/prisma.service';
 import type { RequestContext } from '../common/context';
+import { dateRange } from '../common/date-range';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, NumberingService } from '../common/common.service';
 import { businessDate } from '../common/dates';
@@ -135,10 +136,11 @@ export class DeliveriesService {
     });
   }
 
-  list(ctx: RequestContext, q: { customerId?: string; pendingInvoice?: boolean; page: number; pageSize: number }) {
+  list(ctx: RequestContext, q: { customerId?: string; pendingInvoice?: boolean; from?: string; to?: string; page: number; pageSize: number }) {
     return this.uow.run(ctx, async (tx) => {
       const where: Prisma.DeliveryNoteWhereInput = {
         ...(q.customerId ? { customerId: q.customerId } : {}),
+        ...(dateRange(q.from, q.to) ? { issueDate: dateRange(q.from, q.to) } : {}),
         ...(q.pendingInvoice ? { status: 'ISSUED', invoiceId: null } : {}),
       };
       const [rows, total] = await Promise.all([

@@ -15,6 +15,7 @@ import { ReceiptsService } from '../../src/sales/receipts.service';
 import { TreasuryService } from '../../src/treasury/treasury.service';
 import { CatalogService } from '../../src/catalog/catalog.service';
 import { dec, roundMoney } from '@erp/domain-core';
+import { InvoicingPointsService } from '../../src/sales/invoicing-points.service';
 
 const PRICES: Record<string, string> = {
   'BODY-ML': '15900',
@@ -88,6 +89,15 @@ export async function seedFase3(app: INestApplicationContext, owner: PrismaClien
   };
   const entryOf = async (docId: string) => (await owner.accountEntry.findFirstOrThrow({ where: { companyId, sourceDocId: docId } })).id;
 
+  // Puntos de facturación: los dos titulares (cada uno con su CUIT, ficticio en la demo) y el punto eventual.
+  const pointsSvc = app.get(InvoicingPointsService);
+  const monotributo = process.env.SEED_TAX_CONDITION === 'MONOTRIBUTO';
+  const titular = { kind: 'ARCA' as const, taxCondition: (monotributo ? 'MONOTRIBUTO' : 'RI') as 'MONOTRIBUTO' | 'RI', address: 'Av. Siempreviva 742, Villa Crespo, CABA', arcaMode: 'SIMULATED' as const, isActive: true };
+  const caro = await pointsSvc.create(ctx, { ...titular, name: 'Caro', legalName: 'Carolina Ejemplo', cuit: '27301112225', grossIncome: '27-30111222-5', activityStart: '2019-03-01', pointOfSale: 1, isDefault: true });
+  const fer = await pointsSvc.create(ctx, { ...titular, name: 'Fer', legalName: 'Fernando Ejemplo', cuit: '20291113339', grossIncome: '20-29111333-9', activityStart: '2021-08-01', pointOfSale: 1, isDefault: false });
+  const eventual = await pointsSvc.create(ctx, { name: 'Eventual', kind: 'INTERNAL', legalName: 'Ositos', pointOfSale: 1, arcaMode: 'SIMULATED', isDefault: false, isActive: true, cuit: null, taxCondition: null, address: null, grossIncome: null, activityStart: null });
+  void caro;
+
   // 1. Los Ositos de Flores: entregado completo, facturado, cobrado a medias y con una devolución.
   const o1 = await newOrder('Pañalera Los Ositos', [...(await pick('BODY-ML', 6, 4)), ...(await pick('GORRO-NUDO', 4, 2))]);
   await orders.confirm(ctx, o1.id, { creditOverrideNote: null });
@@ -117,7 +127,7 @@ export async function seedFase3(app: INestApplicationContext, owner: PrismaClien
   const o2 = await newOrder('Baby Mundo', [...(await pick('BODY-MC', 10, 3)), ...(await pick('PANT-RIB', 8, 3))]);
   await orders.confirm(ctx, o2.id, { creditOverrideNote: null });
   const d2 = await deliverAll(o2.id, 0.5);
-  await invoices.createInvoice(ctx, { customerId: customer('Baby Mundo'), deliveryIds: [d2.id], issueDate: null, notes: null });
+  await invoices.createInvoice(ctx, { customerId: customer('Baby Mundo'), deliveryIds: [d2.id], issueDate: null, notes: null, invoicingPointId: fer.id });
   await deliverAll(o2.id);
 
   // 3. Chiquitines: confirmado con faltante (queda pendiente hasta que producción entregue).
@@ -131,7 +141,8 @@ export async function seedFase3(app: INestApplicationContext, owner: PrismaClien
   const o5 = await newOrder('Valeria Gómez', await pick('BODY-ML', 2, 3));
   await orders.confirm(ctx, o5.id, { creditOverrideNote: null });
   const d5 = await deliverAll(o5.id);
-  const f5 = await invoices.createInvoice(ctx, { customerId: customer('Valeria Gómez'), deliveryIds: [d5.id], issueDate: null, notes: null });
+  // Venta eventual: comprobante X, sin ARCA (igual queda en la cuenta corriente y se cobra).
+  const f5 = await invoices.createInvoice(ctx, { customerId: customer('Valeria Gómez'), deliveryIds: [d5.id], issueDate: null, notes: null, invoicingPointId: eventual.id });
   await receipts.create(ctx, {
     customerId: customer('Valeria Gómez'),
     date: null,

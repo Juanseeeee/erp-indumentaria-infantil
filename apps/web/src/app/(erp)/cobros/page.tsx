@@ -8,6 +8,7 @@ import { HandCoins, Plus } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { fmtDate, fmtMoney, isZero } from '@/lib/format';
 import { Can } from '@/lib/session';
+import { FilterSummary, PartyFilter, usePartyFilter } from '@/components/list-filters';
 import { DataTable } from '@/components/data-table';
 import { Badge, EmptyState, LinkButton, PageHeader } from '@/components/ui';
 
@@ -25,9 +26,10 @@ interface Row {
 export default function ReceiptsPage() {
   const router = useRouter();
   const [page, setPage] = useState(1);
+  const pf = usePartyFilter();
   const { data, isLoading } = useQuery({
-    queryKey: ['receipts', page],
-    queryFn: () => api.get<{ total: number; rows: Row[] }>(`/sales/receipts${qs({ page, pageSize: 50 })}`),
+    queryKey: ['receipts', page, pf.value],
+    queryFn: () => api.get<{ total: number; rows: Row[]; summary?: { collected: string } }>(`/sales/receipts${qs({ page, pageSize: 50, customerId: pf.value.partyId || undefined, from: pf.value.from || undefined, to: pf.value.to || undefined })}`),
   });
   const columns: ColumnDef<Row, unknown>[] = [
     { accessorKey: 'number', header: 'Recibo', cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
@@ -50,6 +52,12 @@ export default function ReceiptsPage() {
         description="Recibos de clientes. Cada cobro imputado a una factura devenga la comisión del vendedor."
         actions={<Can perm="receivables.collect"><LinkButton href="/cobros/nuevo" tour="cobros-nuevo"><Plus className="size-4" /> Nuevo cobro</LinkButton></Can>}
       />
+      <div className="mb-3">
+        <PartyFilter role="CUSTOMER" tour="cobros-filtro-cliente" value={pf.value} onChange={(v) => { pf.setValue(v); setPage(1); }} />
+      </div>
+      {pf.active && data?.summary && (
+        <FilterSummary tour="cobros-resumen" items={[{ label: 'Cobrado', value: data.summary.collected, tone: 'success', hint: 'Recibos vigentes (sin anulados).' }]} />
+      )}
       <DataTable
         id="receipts"
         columns={columns}

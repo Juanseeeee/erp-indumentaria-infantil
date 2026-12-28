@@ -56,10 +56,13 @@ async function main() {
   // ─── 1. Ficha técnica corregida (versión 2) ───
   // Tela del color de la prenda, por talle, con 8 % de merma de tizada. Hilo: ~30 m por gorrito = 0,006 cono (un cono trae ~5.000 m).
   const colorMap: Record<string, string> = {};
-  for (const c of ['BLA', 'ROS', 'CEL', 'BEI']) colorMap[await color(c)] = await item(`TELA-INTERLOCK-${c}`);
+  for (const c of ['LIS', 'EST']) colorMap[await color(c)] = await item(`TELA-INTERLOCK-${c}`);
   const telaPorTalle = { RN: '0.10', '0-3': '0.11', '3-6': '0.12', '6-9': '0.13', '9-12': '0.14' };
   await sheets.saveDraft(ctx, gorro.id, {
     stageIds: ['CORTE', 'CONF', 'EMPAQ'].map(stage).filter((x): x is string => !!x),
+    // Corte en fábrica ($150 por gorrito); la confección la hace el taller (su tarifa reemplaza la mano de obra propia).
+    cutCost: '150',
+    laborMinutes: null,
     instructions:
       'Gorrito con nudo en interlock del color de la prenda. Corte en fábrica; confección en taller. ' +
       'Consumo de tela por talle (en metros) con 8 % de merma de tizada. Hilo: unos 30 m por gorrito (0,006 de un cono de 5.000 m).',
@@ -79,7 +82,8 @@ async function main() {
   // ─── 3. Orden de producción de 60 gorritos ───
   const variants = await owner.productVariant.findMany({ where: { productId: gorro.id }, include: { item: true } });
   const v = (suffix: string) => variants.find((x) => x.item.sku === `GORRO-NUDO-${suffix}`)!.itemId;
-  const plan: [string, number][] = [['ROS-0-3', 15], ['ROS-3-6', 15], ['BLA-0-3', 15], ['BEI-3-6', 15]];
+  // Lisos: la tela estampada de la demo queda reservada para la orden de enteritos (que muestra el faltante).
+  const plan: [string, number][] = [['LIS-RN', 15], ['LIS-0-3', 15], ['LIS-3-6', 15], ['LIS-6-9', 15]];
   const op = await production.create(ctx, {
     productId: gorro.id, priority: 2, plannedStart: null, dueDate: businessDate(10), responsibleUserId: null,
     materialsWarehouseId: await wh('MP'), outputWarehouseId: await wh('PT'), secondsWarehouseId: await wh('CUAR'), notes: MARK,
@@ -120,7 +124,7 @@ async function main() {
   const closed = await production.close(ctx, op.id, {});
   const final = await production.detail(ctx, op.id);
   console.log(`Orden ${final.number} cerrada.`);
-  for (const s of final.costs) console.log(`  ${s.kind}: materiales ${s.materials} + taller ${s.workshop} + indirectos ${s.overhead} = ${s.total} → por prenda ${s.unitCost}`);
+  for (const s of final.costs) console.log(`  ${s.kind}: materiales ${s.materials} + corte ${s.cutting} + mano de obra ${s.labor} + taller ${s.workshop} + indirectos ${s.overhead} = ${s.total} → por prenda ${s.unitCost}`);
   console.log('  cierre:', closed.cost.unitCost.toString());
   await app.close();
   await owner.$disconnect();

@@ -8,6 +8,7 @@ import { ClipboardList, Plus } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { fmtDate, fmtMoney, fmtQty, isZero, SO_STATUS } from '@/lib/format';
 import { Can } from '@/lib/session';
+import { FilterSummary, PartyFilter, usePartyFilter } from '@/components/list-filters';
 import { DataTable } from '@/components/data-table';
 import { Badge, EmptyState, LinkButton, PageHeader, Select } from '@/components/ui';
 
@@ -28,9 +29,10 @@ export default function SalesOrdersPage() {
   const router = useRouter();
   const [status, setStatus] = useState('OPEN');
   const [page, setPage] = useState(1);
+  const pf = usePartyFilter();
   const { data, isLoading } = useQuery({
-    queryKey: ['sales-orders', status, page],
-    queryFn: () => api.get<{ total: number; rows: Row[] }>(`/sales/orders${qs({ status, page, pageSize: 50 })}`),
+    queryKey: ['sales-orders', status, page, pf.value],
+    queryFn: () => api.get<{ total: number; rows: Row[]; summary?: { ordered: string } }>(`/sales/orders${qs({ status, page, pageSize: 50, customerId: pf.value.partyId || undefined, from: pf.value.from || undefined, to: pf.value.to || undefined })}`),
   });
   const columns: ColumnDef<Row, unknown>[] = [
     { accessorKey: 'number', header: 'Pedido', cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
@@ -62,6 +64,12 @@ export default function SalesOrdersPage() {
         description="Al confirmar un pedido se reserva el stock disponible; lo que falta queda pendiente."
         actions={<Can perm="sales.order"><LinkButton href="/ventas/pedidos/nuevo" tour="pedidos-nuevo"><Plus className="size-4" /> Nuevo pedido</LinkButton></Can>}
       />
+      <div className="mb-3">
+        <PartyFilter role="CUSTOMER" tour="pedidos-filtro-cliente" value={pf.value} onChange={(v) => { pf.setValue(v); setPage(1); }} />
+      </div>
+      {pf.active && data?.summary && (
+        <FilterSummary tour="pedidos-resumen" items={[{ label: 'Total pedido', value: data.summary.ordered, hint: 'Sin contar los cancelados.' }]} />
+      )}
       <DataTable
         id="sales-orders"
         columns={columns}

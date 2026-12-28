@@ -149,12 +149,9 @@ async function main() {
 
   const color: Record<string, string> = {};
   for (const [code, name, hex] of [
-    ['BLA', 'Blanco', '#FFFFFF'],
-    ['ROS', 'Rosa', '#F4C2C2'],
-    ['CEL', 'Celeste', '#BFDDF2'],
-    ['BEI', 'Beige', '#E8DCC4'],
-    ['GRI', 'Gris melange', '#B8B8B8'],
-    ['VER', 'Verde agua', '#BFE3D6'],
+    // El taller trabaja las prendas lisas o estampadas: es la segunda dimensión de cada modelo (talle × acabado).
+    ['LIS', 'Liso', null],
+    ['EST', 'Estampado', null],
   ] as const) {
     color[code] = (await settings.createColor(ctx, { code, name, hex })).id;
   }
@@ -295,7 +292,7 @@ async function main() {
 
   const telaSup = 'Textil Algodonera del Oeste SA';
   const materialStock: { id: string; qty: string; cost: string; lot?: string }[] = [];
-  for (const [code, colorName] of [['BLA', 'blanco'], ['ROS', 'rosa'], ['CEL', 'celeste'], ['BEI', 'beige']] as const) {
+  for (const [code, colorName] of [['LIS', 'liso (blanco)'], ['EST', 'estampado']] as const) {
     const id = await mat(`TELA-INTERLOCK-${code}`, `Interlock peinado 24/1 ${colorName}`, 'm', 'Telas', telaSup, {
       trackLots: true,
       fabricWidthCm: '180',
@@ -304,13 +301,14 @@ async function main() {
       colorId: color[code]!,
       minStock: '150',
     });
-    materialStock.push({ id, qty: code === 'CEL' ? '95' : '320', cost: '7200', lot: `P-${code}-0927` });
+    // La estampada está corta a propósito: la OP de enteritos queda con faltante (circuito de compras).
+    materialStock.push({ id, qty: code === 'EST' ? '95' : '320', cost: code === 'EST' ? '8900' : '7200', lot: `P-${code}-0927` });
   }
-  const frisa = await mat('TELA-FRISA-GRI', 'Frisa invisible gris melange', 'm', 'Telas', telaSup, {
-    trackLots: true, fabricWidthCm: '170', composition: '80% algodón 20% poliéster', weightGsm: '280', colorId: color.GRI!, minStock: '80',
+  const frisa = await mat('TELA-FRISA-LIS', 'Frisa invisible lisa gris melange', 'm', 'Telas', telaSup, {
+    trackLots: true, fabricWidthCm: '170', composition: '80% algodón 20% poliéster', weightGsm: '280', colorId: color.LIS!, minStock: '80',
   });
-  materialStock.push({ id: frisa, qty: '140', cost: '9800', lot: 'P-GRI-1027' });
-  const rib = await mat('TELA-RIB-BLA', 'Rib 1x1 blanco (puños)', 'm', 'Telas', telaSup, { colorId: color.BLA!, minStock: '40' });
+  materialStock.push({ id: frisa, qty: '140', cost: '9800', lot: 'P-FRI-1027' });
+  const rib = await mat('TELA-RIB-BLA', 'Rib 1x1 blanco (puños)', 'm', 'Telas', telaSup, { colorId: color.LIS!, minStock: '40' });
   materialStock.push({ id: rib, qty: '60', cost: '6300' });
 
   const avios: [string, string, string, string, string, string, string][] = [
@@ -330,14 +328,14 @@ async function main() {
 
   // ─── Catálogo ───
   const products = [
-    { code: 'BODY-ML', name: 'Body manga larga', category: 'Bodies', scale: bebe, colors: ['BLA', 'ROS', 'CEL', 'BEI'] },
-    { code: 'BODY-MC', name: 'Body manga corta', category: 'Bodies', scale: bebe, colors: ['BLA', 'ROS', 'CEL'] },
-    { code: 'ENT-OSITO', name: 'Enterito con pie Osito', category: 'Enteritos', scale: bebe, colors: ['BEI', 'GRI', 'CEL'] },
-    { code: 'ENT-ZORRO', name: 'Enterito frisa Zorrito', category: 'Enteritos', scale: bebe, colors: ['GRI', 'VER'] },
-    { code: 'PANT-RIB', name: 'Pantalón rib con pie', category: 'Pantalones', scale: bebe, colors: ['BLA', 'ROS', 'CEL', 'BEI', 'GRI'] },
-    { code: 'CONJ-BOSQUE', name: 'Conjunto buzo y pantalón Bosque', category: 'Conjuntos', scale: ninos, colors: ['GRI', 'VER', 'BEI'] },
-    { code: 'BABERO-X3', name: 'Babero pack x3', category: 'Accesorios', scale: bebe, colors: ['BLA'] },
-    { code: 'GORRO-NUDO', name: 'Gorrito con nudo', category: 'Accesorios', scale: bebe, colors: ['BLA', 'ROS', 'CEL', 'BEI'] },
+    { code: 'BODY-ML', name: 'Body manga larga', category: 'Bodies', scale: bebe, colors: ['LIS', 'EST'] },
+    { code: 'BODY-MC', name: 'Body manga corta', category: 'Bodies', scale: bebe, colors: ['LIS', 'EST'] },
+    { code: 'ENT-OSITO', name: 'Enterito con pie Osito', category: 'Enteritos', scale: bebe, colors: ['LIS', 'EST'] },
+    { code: 'ENT-ZORRO', name: 'Enterito frisa Zorrito', category: 'Enteritos', scale: bebe, colors: ['LIS'] },
+    { code: 'PANT-RIB', name: 'Pantalón rib con pie', category: 'Pantalones', scale: bebe, colors: ['LIS', 'EST'] },
+    { code: 'CONJ-BOSQUE', name: 'Conjunto buzo y pantalón Bosque', category: 'Conjuntos', scale: ninos, colors: ['LIS', 'EST'] },
+    { code: 'BABERO-X3', name: 'Babero pack x3', category: 'Accesorios', scale: bebe, colors: ['LIS'] },
+    { code: 'GORRO-NUDO', name: 'Gorrito con nudo', category: 'Accesorios', scale: bebe, colors: ['LIS', 'EST'] },
   ];
   const productIds: string[] = [];
   for (const p of products) {

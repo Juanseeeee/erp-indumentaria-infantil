@@ -105,6 +105,8 @@ export type SupplierPaymentCreateInput = z.infer<typeof SupplierPaymentCreateSch
 export const SUPPLIER_PAYMENT_STATUSES = ['PENDING_APPROVAL', 'POSTED', 'REJECTED', 'VOIDED'] as const;
 export const SupplierPaymentQuerySchema = z.object({
   supplierId: z.string().uuid().optional(),
+  from: dateOnly.optional(),
+  to: dateOnly.optional(),
   status: z.enum(SUPPLIER_PAYMENT_STATUSES).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(50),
@@ -161,6 +163,11 @@ export const ExpenseQuerySchema = z.object({
   to: dateOnly.optional(),
   costCenterId: z.string().uuid().optional(),
   categoryId: z.string().uuid().optional(),
+  cashAccountId: z.string().uuid().optional(),
+  supplierId: z.string().uuid().optional(),
+  status: z.enum(['POSTED', 'VOIDED']).optional(),
+  /** Busca en el concepto y en el comprobante. */
+  q: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(50),
 });

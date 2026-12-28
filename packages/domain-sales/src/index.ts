@@ -6,7 +6,8 @@ import { Dec, DecimalLike, DomainError, ErrorCodes, computeInvoiceTotals, dec, r
  */
 
 export type TaxCond = 'RI' | 'MONOTRIBUTO' | 'EXENTO' | 'CONSUMIDOR_FINAL' | 'NO_ALCANZADO';
-export type InvoiceLetter = 'A' | 'B' | 'C';
+/** X: comprobante interno no fiscal (punto «eventual»), sin CAE. */
+export type InvoiceLetter = 'A' | 'B' | 'C' | 'X';
 export type SalesDocKind = 'F' | 'NC' | 'ND';
 
 // ─── Comprobantes ───
@@ -33,6 +34,7 @@ export const SALES_DOC_LABELS: Record<string, string> = {
   FA: 'Factura A', FB: 'Factura B', FC: 'Factura C',
   NCA: 'Nota de crédito A', NCB: 'Nota de crédito B', NCC: 'Nota de crédito C',
   NDA: 'Nota de débito A', NDB: 'Nota de débito B', NDC: 'Nota de débito C',
+  FX: 'Comprobante X', NCX: 'Nota de crédito X', NDX: 'Nota de débito X',
 };
 
 // ─── Precios y descuentos ───

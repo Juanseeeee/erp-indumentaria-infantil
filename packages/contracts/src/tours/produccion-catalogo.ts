@@ -75,7 +75,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         route: '/produccion/ordenes',
         target: 'op-lista-nueva',
         title: '1. Crear la orden',
-        body: 'Todo empieza con «Nueva orden»: elegís el modelo, los depósitos y las cantidades por talle y color. Queda en **Borrador**. Solo lo ve quien puede planificar.',
+        body: 'Todo empieza con «Nueva orden»: elegís el modelo, los depósitos y las cantidades por talle y acabado. Queda en **Borrador**. Solo lo ve quien puede planificar.',
       },
       {
         route: '/produccion/ordenes',
@@ -153,13 +153,13 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         route: '/produccion/ordenes/*',
         target: 'op-tab-prendas',
         title: 'Pestaña «Prendas»',
-        body: 'Tocá «Prendas» para ver la grilla talle × color de la orden con los totales de planificadas, aprobadas, segunda y descarte.',
+        body: 'Tocá «Prendas» para ver la grilla talle × acabado de la orden con los totales de planificadas, aprobadas, segunda y descarte.',
       },
       {
         route: '/produccion/ordenes/*',
         target: 'op-prendas-vista',
         title: 'Elegí qué ver',
-        body: 'Cambiá entre «Planificado», «Aprobado (1ra)» y «Pendiente» para ver cada número por talle y color.',
+        body: 'Cambiá entre «Planificado», «Aprobado (1ra)» y «Pendiente» para ver cada número por talle y acabado.',
       },
       {
         route: '/produccion/ordenes/*',
@@ -181,7 +181,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
     id: 'produccion-crear-orden',
     area: 'Producción',
     title: 'Crear una orden de producción',
-    description: 'Cargar una orden con el modelo, los depósitos, la fecha de entrega y las cantidades por talle y color.',
+    description: 'Cargar una orden con el modelo, los depósitos, la fecha de entrega y las cantidades por talle y acabado.',
     permissions: ['production.plan'],
     keywords: ['crear orden de produccion', 'nueva orden', 'nueva op', 'fabricar', 'producir', 'mandar a producir', 'planificar', 'cargar produccion', 'hacer prendas', 'orden de corte', 'lanzar produccion'],
     steps: [
@@ -231,8 +231,8 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
       {
         route: '/produccion/ordenes/nueva',
         target: 'op-nueva-cantidades',
-        title: 'Cantidades por talle y color',
-        body: 'Aparece al elegir el modelo. Con «Curva» cargás la misma cantidad en todos los talles y colores («Aplicar a todos los talles») y después corregís celda por celda. En gris ves el stock disponible. Podés pegar desde Excel.',
+        title: 'Cantidades por talle y acabado',
+        body: 'Aparece al elegir el modelo. Con «Curva» cargás la misma cantidad en todos los talles y acabados («Aplicar a todos los talles») y después corregís celda por celda. En gris ves el stock disponible. Podés pegar desde Excel.',
       },
       {
         route: '/produccion/ordenes/nueva',
@@ -521,6 +521,33 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
   },
 
   {
+    id: 'produccion-costos-mano-de-obra',
+    area: 'Producción',
+    title: 'Mano de obra por minuto y costo de corte',
+    description: 'Configurar el $ por minuto y los indirectos, y cargar minutos y corte en la ficha técnica.',
+    permissions: ['settings.production'],
+    keywords: ['mano de obra', 'costo por minuto', 'minutos por prenda', 'costo de corte', 'corte', 'costo de confeccion', 'costo de produccion', 'indirectos', 'costo del taller', 'sueldo costurera'],
+    steps: [
+      {
+        route: '/produccion/configuracion',
+        target: 'prodcfg-tab-costos',
+        title: 'Pestaña «Costos»',
+        body: 'En «Config. de producción» tocá «Costos».',
+      },
+      {
+        route: '/produccion/configuracion',
+        target: 'prodcfg-costos',
+        title: '$ por minuto e indirectos',
+        body: 'Cargá el costo de un minuto de mano de obra propia (sueldos y cargas ÷ minutos trabajados en el mes) y los gastos indirectos por prenda → «Guardar».',
+      },
+      {
+        route: '/produccion/fichas',
+        title: 'En cada ficha técnica',
+        body: 'Abrí la ficha de un modelo → «Editar»: en «Mano de obra y corte» cargá los minutos de confección por prenda y el costo de corte. Abajo se ve el costo por prenda en planta y las tarifas de los talleres para comparar.',
+      },
+    ],
+  },
+  {
     id: 'produccion-corregir-etapa',
     area: 'Producción',
     title: 'Corregir una etapa mal informada',
@@ -594,7 +621,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         route: '/produccion/ordenes/*',
         target: 'op-envio-prendas',
         title: 'Prendas a confeccionar',
-        body: 'Viene precargado con lo pendiente de enviar por talle y color. Ajustalo si mandás una parte.',
+        body: 'Viene precargado con lo pendiente de enviar por talle y acabado. Ajustalo si mandás una parte.',
       },
       {
         route: '/produccion/ordenes/*',
@@ -682,7 +709,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         route: '/produccion/ordenes/*',
         target: 'op-ingresos-tabla',
         title: 'Aprobadas, segunda y descarte',
-        body: 'Viene precargado con lo pendiente como «Aprobadas». Si las etapas informaron fallas, arriba se avisa cuántas: pasalas a «Segunda» (depósito de segunda) o «Descarte» en el talle y color donde están; se descuentan solas de las aprobadas. Elegí el «Motivo».',
+        body: 'Viene precargado con lo pendiente como «Aprobadas». Si las etapas informaron fallas, arriba se avisa cuántas: pasalas a «Segunda» (depósito de segunda) o «Descarte» en el talle y acabado donde están; se descuentan solas de las aprobadas. Elegí el «Motivo».',
       },
       {
         route: '/produccion/ordenes/*',
@@ -949,7 +976,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         route: '/produccion/fichas/*',
         target: 'ficha-materiales',
         title: 'Completá cada línea',
-        body: 'Elegí «Material fijo» o «Según el color de la prenda» (un material por color). Cargá el «Consumo base» por prenda en la unidad de stock, el consumo por talle si cambia y la «Merma %».',
+        body: 'Elegí «Material fijo» o «Según el acabado (liso / estampado)» (un material por acabado). Cargá el «Consumo base» por prenda en la unidad de stock, el consumo por talle si cambia y la «Merma %».',
       },
       {
         route: '/produccion/fichas/*',
@@ -1117,10 +1144,10 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
   {
     id: 'catalogo-crear-modelo',
     area: 'Catálogo',
-    title: 'Crear un modelo con talles y colores',
-    description: 'Dar de alta un modelo y generar automáticamente sus variantes talle × color con SKU y código de barras.',
+    title: 'Crear un modelo con talles y acabados',
+    description: 'Dar de alta un modelo y generar automáticamente sus variantes talle × acabado con SKU y código de barras.',
     permissions: ['catalog.create'],
-    keywords: ['crear modelo', 'nuevo modelo', 'alta de producto', 'nuevo articulo', 'talles y colores', 'variantes', 'sku', 'cargar prenda', 'producto nuevo', 'dar de alta'],
+    keywords: ['crear modelo', 'nuevo modelo', 'alta de producto', 'nuevo articulo', 'talles y acabados', 'variantes', 'sku', 'cargar prenda', 'producto nuevo', 'dar de alta'],
     steps: [
       {
         route: '/catalogo',
@@ -1139,7 +1166,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         route: '/catalogo/nuevo',
         target: 'modelo-nombre',
         title: 'Nombre comercial',
-        body: 'El nombre de la prenda. Las variantes se llaman «<nombre> <color> <talle>».',
+        body: 'El nombre de la prenda. Las variantes se llaman «<nombre> <acabado> <talle>».',
       },
       {
         route: '/catalogo/nuevo',
@@ -1168,14 +1195,14 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
       {
         route: '/catalogo/nuevo',
         target: 'modelo-colores',
-        title: 'Colores',
-        body: 'Marcá uno o más colores (es obligatorio al menos uno).',
+        title: 'Acabados',
+        body: 'Marcá uno o más acabados (es obligatorio al menos uno).',
       },
       {
         route: '/catalogo/nuevo',
         target: 'modelo-resumen',
         title: 'Cuántas variantes',
-        body: 'Indica cuántas variantes se van a generar (talles × colores), cada una con su SKU y código de barras.',
+        body: 'Indica cuántas variantes se van a generar (talles × acabados), cada una con su SKU y código de barras.',
       },
       {
         route: '/catalogo/nuevo',
@@ -1189,7 +1216,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
     id: 'catalogo-consultar-modelo',
     area: 'Catálogo',
     title: 'Consultar stock, SKU y códigos de un modelo',
-    description: 'Buscar un modelo y ver su grilla talle × color con stock disponible, físico, reservado, SKU y código de barras.',
+    description: 'Buscar un modelo y ver su grilla talle × acabado con stock disponible, físico, reservado, SKU y código de barras.',
     permissions: ['catalog.view'],
     keywords: ['buscar modelo', 'stock del modelo', 'cuanto hay', 'sku', 'codigo de barras', 'grilla de talles', 'disponible', 'reservado', 'ver variantes', 'que talles hay'],
     steps: [
@@ -1209,7 +1236,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
       {
         route: '/catalogo/*',
         target: 'modelo-grilla',
-        title: 'La grilla talle × color',
+        title: 'La grilla talle × acabado',
         body: 'Cambiá la vista entre «Disponible», «Físico» y «Reservado». En «Disponible» se resalta lo que está debajo del mínimo. Tocá un número para ver el stock de esa variante.',
       },
       {
@@ -1264,8 +1291,8 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
   {
     id: 'catalogo-agregar-colores',
     area: 'Catálogo',
-    title: 'Agregar colores a un modelo',
-    description: 'Generar las variantes de colores nuevos para un modelo ya creado.',
+    title: 'Agregar acabados a un modelo',
+    description: 'Generar las variantes de acabados nuevos para un modelo ya creado.',
     permissions: ['catalog.edit'],
     keywords: ['agregar color', 'nuevo color', 'sumar color', 'mas colores', 'nuevas variantes', 'generar variantes', 'color nuevo al modelo'],
     steps: [
@@ -1273,19 +1300,19 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
       {
         route: '/catalogo/*',
         target: 'modelo-agregar-colores',
-        title: 'Agregar colores',
-        body: 'Elegí los colores que el modelo todavía no tiene. No se pueden agregar talles a un modelo ya creado.',
+        title: 'Agregar acabados',
+        body: 'Elegí los acabados que el modelo todavía no tiene. No se pueden agregar talles a un modelo ya creado.',
       },
       {
         route: '/catalogo/*',
         target: 'modelo-generar-variantes',
         title: 'Generar variantes',
-        body: 'Tocá «Generar N variantes»: crea cada color nuevo con todos los talles del modelo.',
+        body: 'Tocá «Generar N variantes»: crea cada acabado nuevo con todos los talles del modelo.',
       },
       {
         target: 'nav-/produccion/fichas',
         title: 'Actualizá la ficha técnica',
-        body: 'Si la ficha tiene líneas «Según el color de la prenda», creá una nueva versión indicando el material del color nuevo; si no, la orden con ese color no se podrá liberar.',
+        body: 'Si la ficha tiene líneas «Según el acabado (liso / estampado)», creá una nueva versión indicando el material del acabado nuevo; si no, la orden con ese acabado no se podrá liberar.',
       },
     ],
   },
@@ -1293,7 +1320,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
     id: 'catalogo-stock-minimo-variantes',
     area: 'Catálogo',
     title: 'Definir stock mínimo y activar o desactivar variantes',
-    description: 'Cargar el mínimo por talle y color para las alertas, y desactivar variantes que ya no se ofrecen.',
+    description: 'Cargar el mínimo por talle y acabado para las alertas, y desactivar variantes que ya no se ofrecen.',
     permissions: ['catalog.edit'],
     keywords: ['stock minimo', 'minimo por talle', 'alerta de stock', 'stock critico', 'desactivar variante', 'activar variante', 'talle que no se hace', 'ocultar variante', 'punto de pedido'],
     steps: [
@@ -1308,7 +1335,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         route: '/catalogo/*',
         target: 'modelo-grilla',
         title: 'Cargá los mínimos',
-        body: 'Escribí el mínimo de cada talle y color (podés pegar desde Excel). Por debajo del mínimo se dispara la alerta de stock crítico.',
+        body: 'Escribí el mínimo de cada talle y acabado (podés pegar desde Excel). Por debajo del mínimo se dispara la alerta de stock crítico.',
       },
       {
         route: '/catalogo/*',
@@ -1393,7 +1420,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         route: '/materiales/nuevo',
         target: 'material-datos-tela',
         title: 'Datos de tela',
-        body: 'Aparece si la unidad de stock es de longitud (por ejemplo metros): «Ancho (cm)», «Gramaje (g/m²)», «Composición» y «Color», todos opcionales.',
+        body: 'Aparece si la unidad de stock es de longitud (por ejemplo metros): «Ancho (cm)», «Gramaje (g/m²)», «Composición» y «Acabado (telas)», todos opcionales.',
       },
       {
         route: '/materiales/nuevo',

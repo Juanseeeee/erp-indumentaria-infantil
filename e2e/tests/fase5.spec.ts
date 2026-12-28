@@ -182,7 +182,7 @@ test('el pedido toma sola la promoción por volumen y la muestra antes de guarda
   await page.getByLabel('Cliente').selectOption({ label: 'Valeria Gómez (Boutique Mimitos)' });
   await expect(page.getByLabel('Descuento manual %')).toHaveAttribute('placeholder', 'Automático');
   await page.getByLabel('Modelo').selectOption({ label: 'BODY-ML · Body manga larga' });
-  await page.getByLabel('Curva: unidades por celda').fill('1');
+  await page.getByLabel('Curva: unidades por celda').fill('2');
   await page.getByRole('button', { name: 'Aplicar a todo el modelo' }).click();
   await expect(page.getByText('Promociones aplicadas: Bodies por 12 o más.')).toBeVisible();
   await expect(page.getByRole('cell', { name: /10 %\s*Bodies por 12 o más/ }).first()).toBeVisible();

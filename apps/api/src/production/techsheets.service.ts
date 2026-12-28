@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { DomainError, ErrorCodes, dec } from '@erp/domain-core';
+import { DomainError, ErrorCodes, dec, roundMoney } from '@erp/domain-core';
 import { estimateUnitCost, type BomLine } from '@erp/domain-production';
 import type { TechSheetVersionSaveInput } from '@erp/contracts';
 import type { Tx } from '../prisma/prisma.service';
 import { can, RequestContext } from '../common/context';
+import { readSetting } from '../common/common.service';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService } from '../common/common.service';
 
@@ -57,6 +58,8 @@ export class TechSheetsService {
               ...sheet,
               versions: sheet.versions.map((v) => ({
                 ...v,
+                laborMinutes: v.laborMinutes?.toString() ?? null,
+                cutCost: v.cutCost?.toString() ?? null,
                 materials: v.materials.map((m) => ({ ...m, qtyPerUnit: m.qtyPerUnit.toString(), wastePct: m.wastePct.toString() })),
               })),
             }
@@ -97,7 +100,10 @@ export class TechSheetsService {
           sortOrder: i,
         })),
       });
-      await tx.techSheetVersion.update({ where: { id: draft.id }, data: { stageIds: input.stageIds, instructions: input.instructions } });
+      await tx.techSheetVersion.update({
+        where: { id: draft.id },
+        data: { stageIds: input.stageIds, instructions: input.instructions, laborMinutes: input.laborMinutes ?? null, cutCost: input.cutCost ?? null },
+      });
       await this.audit.log(tx, ctx, { entity: 'tech_sheet', entityId: sheet.id, action: 'save_draft', diff: { versionNo: draft.versionNo } });
       return { versionId: draft.id, versionNo: draft.versionNo };
     });
@@ -144,11 +150,30 @@ export class TechSheetsService {
     const variants = await tx.productVariant.findMany({ where: { productId }, include: { item: { select: { sku: true } } } });
     const showCost = can(ctx, 'costs.view');
     const missingCost = materialIds.filter((id) => dec(costMap[id]!).isZero());
+    // Mano de obra propia y corte por prenda (iguales para todas las variantes).
+    const version = await tx.techSheetVersion.findUniqueOrThrow({ where: { id: versionId }, select: { laborMinutes: true, cutCost: true } });
+    const laborRate = dec(String(await readSetting(tx, ctx.companyId, 'production.laborCostPerMinute', '0')));
+    const labor = roundMoney(dec(version.laborMinutes?.toString() ?? '0').times(laborRate));
+    const cutting = dec(version.cutCost?.toString() ?? '0');
+    // Tarifas vigentes de los talleres para este modelo (para comparar planta propia contra taller).
+    const rates = await tx.workshopRate.findMany({ where: { productId, validFrom: { lte: new Date() } }, orderBy: { validFrom: 'desc' } });
+    const latestRate = new Map<string, string>();
+    for (const r of rates) if (!latestRate.has(r.workshopId)) latestRate.set(r.workshopId, r.price.toString());
+    const workshops = await tx.party.findMany({ where: { id: { in: [...latestRate.keys()] } }, select: { id: true, legalName: true } });
     return {
       missingCostItemIds: missingCost,
+      perUnit: showCost
+        ? {
+            laborMinutes: version.laborMinutes?.toString() ?? null,
+            laborCostPerMinute: laborRate.toString(),
+            labor: labor.toString(),
+            cutting: cutting.toString(),
+            workshopRates: [...latestRate].map(([id, price]) => ({ workshopId: id, workshop: workshops.find((w) => w.id === id)?.legalName ?? '', price })),
+          }
+        : null,
       variants: variants.map((v) => {
         try {
-          const e = estimateUnitCost(bom, { sizeId: v.sizeId, colorId: v.colorId }, costMap, workshopRate);
+          const e = estimateUnitCost(bom, { sizeId: v.sizeId, colorId: v.colorId }, costMap, workshopRate, { labor, cutting });
           return { itemId: v.itemId, sku: v.item.sku, materials: showCost ? e.materials.toString() : null, total: showCost ? e.total.toString() : null, error: null };
         } catch (err) {
           return { itemId: v.itemId, sku: v.item.sku, materials: null, total: null, error: (err as Error).message };

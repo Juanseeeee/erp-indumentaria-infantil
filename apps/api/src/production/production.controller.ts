@@ -10,6 +10,7 @@ import {
   ProductionOutputCreateSchema,
   ProductionStageSchema,
   ProgressReportSchema,
+  ProductionCostSettingsSchema,
   StageCorrectionSchema,
   ReturnMaterialsSchema,
   TechSheetVersionSaveInput,
@@ -62,6 +63,12 @@ export class ProductionController {
   @RequirePermissions('settings.production')
   stage(@Ctx() ctx: RequestContext, @Body(new ZodPipe(ProductionStageSchema)) b: z.infer<typeof ProductionStageSchema>) {
     return this.config.upsertStage(ctx, b);
+  }
+
+  @Put('config/costs')
+  @RequirePermissions('settings.production')
+  costs(@Ctx() ctx: RequestContext, @Body(new ZodPipe(ProductionCostSettingsSchema)) b: z.infer<typeof ProductionCostSettingsSchema>) {
+    return this.config.setCosts(ctx, b);
   }
 
   @Post('config/defect-reasons')

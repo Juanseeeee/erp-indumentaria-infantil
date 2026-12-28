@@ -57,6 +57,18 @@ export const REPORTS = [
           { value: 'customer', label: 'Cliente' },
           { value: 'seller', label: 'Vendedor' },
           { value: 'product', label: 'Modelo' },
+          { value: 'point', label: 'Punto de facturación' },
+        ],
+      },
+      {
+        key: 'scope',
+        label: 'Comprobantes',
+        type: 'select',
+        default: 'all',
+        options: [
+          { value: 'all', label: 'Todos' },
+          { value: 'arca', label: 'Solo facturados en ARCA' },
+          { value: 'internal', label: 'Solo internos (eventual)' },
         ],
       },
     ],

@@ -248,7 +248,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
             </div>
           </Card>
           <Card className="p-4" tour="modelo-agregar-colores">
-            <h2 className="mb-2 font-medium">Agregar colores</h2>
+            <h2 className="mb-2 font-medium">Agregar acabado</h2>
             {missingColors.length ? (
               <>
                 <div className="flex flex-wrap gap-2">
@@ -273,7 +273,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                 </Button>
               </>
             ) : (
-              <p className="text-sm text-muted">El modelo ya tiene todos los colores configurados.</p>
+              <p className="text-sm text-muted">El modelo ya tiene todos los acabados (liso y estampado).</p>
             )}
           </Card>
         </div>

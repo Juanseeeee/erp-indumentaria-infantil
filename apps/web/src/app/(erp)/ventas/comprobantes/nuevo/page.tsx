@@ -8,6 +8,7 @@ import { dec, roundMoney } from '@erp/domain-core';
 import { api, ApiError, qs } from '@/lib/api';
 import { fmtDate, fmtMoney, fmtQty } from '@/lib/format';
 import { Button, Card, EmptyState, Field, PageHeader, Select, Spinner } from '@/components/ui';
+import { pointLabel, useInvoicingPoints } from '@/lib/invoicing-points';
 
 interface DeliveryRow {
   id: string;
@@ -25,6 +26,9 @@ function NewInvoice() {
   const [customerId, setCustomerId] = useState(sp.get('cliente') ?? '');
   const [selected, setSelected] = useState<Set<string>>(new Set(sp.get('remito') ? [sp.get('remito')!] : []));
   const key = useRef(crypto.randomUUID());
+  const points = useInvoicingPoints();
+  const [pointId, setPointId] = useState('');
+  const point = points.data?.find((p) => p.id === pointId) ?? points.data?.find((p) => p.isDefault) ?? points.data?.[0];
   const customers = useQuery({ queryKey: ['parties', 'customers-select'], queryFn: () => api.get<{ rows: { id: string; legalName: string }[] }>('/parties?role=CUSTOMER&pageSize=200') });
   const pending = useQuery({
     queryKey: ['deliveries', 'pending', customerId],
@@ -41,9 +45,9 @@ function NewInvoice() {
     [chosen],
   );
   const emit = useMutation({
-    mutationFn: () => api.post<{ id: string; status: string }>('/sales/invoices', { customerId, deliveryIds: [...selected] }, { idempotencyKey: key.current }),
+    mutationFn: () => api.post<{ id: string; status: string }>('/sales/invoices', { customerId, deliveryIds: [...selected], invoicingPointId: point?.id ?? null }, { idempotencyKey: key.current }),
     onSuccess: (d) => {
-      if (d.status === 'POSTED') toast.success('Factura autorizada.');
+      if (d.status === 'POSTED') toast.success(point?.kind === 'INTERNAL' ? 'Comprobante X emitido (sin ARCA).' : 'Factura autorizada.');
       else if (d.status === 'REJECTED') toast.error('ARCA rechazó la factura: los remitos quedaron libres para volver a facturar.');
       else toast.warning('La factura quedó esperando el CAE: reintentá desde el comprobante.');
       router.push(`/ventas/comprobantes/${d.id}`);
@@ -57,8 +61,18 @@ function NewInvoice() {
 
   return (
     <div className="max-w-4xl">
-      <PageHeader title="Facturar remitos" description="Elegí uno o varios remitos del cliente: se emite una factura con todos (A o B según su condición frente al IVA)." />
-      <Card className="mb-4 p-4">
+      <PageHeader title="Facturar remitos" description="Elegí el punto de facturación y uno o varios remitos del cliente: se emite un comprobante con todos." />
+      <Card className="mb-4 grid gap-4 p-4 sm:grid-cols-2">
+        <Field
+          label="Punto de facturación"
+          htmlFor="point"
+          tour="factura-nueva-punto"
+          hint={point ? (point.kind === 'INTERNAL' ? 'Comprobante interno X: no se informa a ARCA ni tiene validez fiscal.' : `Factura a nombre de ${point.legalName} (CUIT ${point.cuit}).`) : undefined}
+        >
+          <Select id="point" value={point?.id ?? ''} onChange={(e) => setPointId(e.target.value)}>
+            {points.data?.map((p) => <option key={p.id} value={p.id}>{pointLabel(p)}{p.isDefault ? ' — predeterminado' : ''}</option>)}
+          </Select>
+        </Field>
         <Field label="Cliente" htmlFor="customer" tour="factura-nueva-cliente">
           <Select id="customer" value={customerId} onChange={(e) => { setCustomerId(e.target.value); setSelected(new Set()); }}>
             <option value="">Elegí un cliente…</option>
@@ -109,7 +123,7 @@ function NewInvoice() {
             <p>{selected.size} remito(s) · Neto <span className="num">{fmtMoney(preview.net)}</span></p>
             <p className="text-base font-semibold">Total <span className="num">{fmtMoney(preview.total)}</span></p>
           </div>
-          <Button data-tour="factura-nueva-emitir" className="ml-auto" loading={emit.isPending} onClick={() => emit.mutate()}>Emitir factura</Button>
+          <Button data-tour="factura-nueva-emitir" className="ml-auto" loading={emit.isPending} disabled={!point} onClick={() => emit.mutate()}>{point?.kind === 'INTERNAL' ? 'Emitir comprobante X' : `Emitir factura (${point?.name ?? ''})`}</Button>
         </Card>
       )}
     </div>

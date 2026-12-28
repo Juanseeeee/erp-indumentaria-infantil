@@ -34,7 +34,7 @@ export function resolveMaterial(line: BomLine, colorId: string, colorName?: stri
   if (!m) {
     throw new DomainError(
       ErrorCodes.VALIDACION,
-      `La ficha técnica no indica qué material usar para el color ${colorName ?? colorId}.`,
+      `La ficha técnica no indica qué material usar para el acabado ${colorName ?? colorId}.`,
       422,
       { colorId },
     );
@@ -85,7 +85,9 @@ export function estimateUnitCost(
   garment: Pick<GarmentQty, 'sizeId' | 'colorId'>,
   materialCost: Record<string, DecimalLike>,
   workshopRate: DecimalLike = 0,
-): { materials: Dec; workshop: Dec; total: Dec } {
+  /** Mano de obra propia y corte por prenda (ya valorizados). */
+  extra: { labor?: DecimalLike; cutting?: DecimalLike } = {},
+): { materials: Dec; workshop: Dec; labor: Dec; cutting: Dec; total: Dec } {
   const materials = sum(
     bom.map((line) => {
       const m = resolveMaterial(line, garment.colorId);
@@ -93,7 +95,9 @@ export function estimateUnitCost(
     }),
   );
   const workshop = dec(workshopRate);
-  return { materials: roundUnitCost(materials), workshop, total: roundUnitCost(materials.plus(workshop)) };
+  const labor = dec(extra.labor ?? 0);
+  const cutting = dec(extra.cutting ?? 0);
+  return { materials: roundUnitCost(materials), workshop, labor, cutting, total: roundUnitCost(materials.plus(workshop).plus(labor).plus(cutting)) };
 }
 
 /**
@@ -109,11 +113,13 @@ export interface ActualCostInput {
   workshop: DecimalLike;
   overhead: DecimalLike;
   goodUnits: DecimalLike;
+  labor?: DecimalLike;
+  cutting?: DecimalLike;
 }
 
 /** Costo real de la orden: el total se reparte sobre las unidades aprobadas (las falladas cargan el costo). */
 export function actualUnitCost(i: ActualCostInput): { total: Dec; unitCost: Dec } {
-  const total = roundMoney(dec(i.materials).plus(i.workshop).plus(i.overhead));
+  const total = roundMoney(dec(i.materials).plus(i.workshop).plus(i.overhead).plus(i.labor ?? 0).plus(i.cutting ?? 0));
   const units = dec(i.goodUnits);
   return { total, unitCost: units.gt(0) ? roundUnitCost(total.div(units)) : dec(0) };
 }

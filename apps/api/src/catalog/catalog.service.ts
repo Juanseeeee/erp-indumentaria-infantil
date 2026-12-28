@@ -140,7 +140,7 @@ export class CatalogService {
       tx.uom.findFirst({ where: { dimension: 'UNIT', code: 'un' } }),
       tx.setting.findUnique({ where: { companyId_key: { companyId: ctx.companyId, key: 'catalog.skuPattern' } } }),
     ]);
-    if (colors.length !== colorIds.length) throw new DomainError(ErrorCodes.VALIDACION, 'Hay colores inexistentes.');
+    if (colors.length !== colorIds.length) throw new DomainError(ErrorCodes.VALIDACION, 'Hay acabados inexistentes.');
     if (!unit) throw new DomainError(ErrorCodes.VALIDACION, 'Falta configurar la unidad "un" (unidades).');
     const pattern = typeof setting?.value === 'string' ? setting.value : DEFAULT_SKU_PATTERN;
 

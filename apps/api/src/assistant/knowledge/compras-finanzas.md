@@ -286,7 +286,7 @@ Errores frecuentes al pagar:
 1. «Nuevo gasto».
 2. «Fecha», «Categoría», «Centro de costo», «Pagado desde» (cajas, bancos y billeteras activas; muestra el saldo), «Concepto», «Comprobante» (ticket o factura, opcional), «Importe».
 3. «Registrar gasto». El dinero sale de la cuenta elegida en ese momento.
-- Filtros «Desde», «Hasta», «Centro de costo». Resúmenes «Total del período» (sin anulados), «Por centro de costo», «Por categoría».
+- Filtros «Desde», «Hasta», «Centro de costo», «Categoría», «Cuenta» (de dónde se pagó), «Estado» (registrados / anulados) y «Buscar» (concepto, comprobante o número); «Limpiar filtros». Resúmenes con lo filtrado: «Total del período» (sin anulados), «Por centro de costo», «Por categoría».
 - «Anular» (con motivo): vuelven los fondos a la cuenta con fecha de hoy y el gasto deja de sumar. «El gasto ya está anulado.»
 - Errores: «Elegí una categoría de gastos activa.» · «Elegí un centro de costo activo.» · «Un gasto se paga desde una caja, un banco o una billetera.» · los de caja sin fondos o con arqueo posterior.
 

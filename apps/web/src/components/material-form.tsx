@@ -96,7 +96,7 @@ export function MaterialForm({
           <Field label="Composición" htmlFor="comp">
             <Input id="comp" {...form.register('composition')} placeholder="100% algodón" />
           </Field>
-          <Field label="Color" htmlFor="color">
+          <Field label="Acabado (telas)" htmlFor="color">
             <Select id="color" {...form.register('colorId', nullable)}>
               <option value="">—</option>
               {md.colors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

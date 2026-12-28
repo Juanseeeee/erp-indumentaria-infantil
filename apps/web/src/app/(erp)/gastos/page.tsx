@@ -53,6 +53,10 @@ export default function ExpensesPage() {
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(todayISO());
   const [centerFilter, setCenterFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [accountFilter, setAccountFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState('gastos');
   const [showForm, setShowForm] = useState(false);
@@ -63,8 +67,11 @@ export default function ExpensesPage() {
   const accountsQuery = useQuery({ queryKey: ['treasury-accounts'], queryFn: () => api.get<Account[]>('/treasury/accounts') });
   const accounts = (accountsQuery.data ?? []).filter((a) => a.isActive && PAYABLE_FROM.includes(a.type));
   const list = useQuery({
-    queryKey: ['expenses', from, to, centerFilter, page],
-    queryFn: () => api.get<ExpenseList>(`/treasury/expenses${qs({ from: from || undefined, to: to || undefined, costCenterId: centerFilter || undefined, page, pageSize: 50 })}`),
+    queryKey: ['expenses', from, to, centerFilter, categoryFilter, accountFilter, statusFilter, search, page],
+    queryFn: () =>
+      api.get<ExpenseList>(
+        `/treasury/expenses${qs({ from: from || undefined, to: to || undefined, costCenterId: centerFilter || undefined, categoryId: categoryFilter || undefined, cashAccountId: accountFilter || undefined, status: statusFilter || undefined, q: search.trim() || undefined, page, pageSize: 50 })}`,
+      ),
   });
   const refresh = () =>
     Promise.all([queryClient.invalidateQueries({ queryKey: ['expenses'] }), queryClient.invalidateQueries({ queryKey: ['treasury-accounts'] })]);
@@ -199,12 +206,37 @@ export default function ExpensesPage() {
                   {(md?.costCenters ?? []).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
                 </Select>
               </Field>
+              <Field label="Categoría" htmlFor="f-cat">
+                <Select id="f-cat" value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}>
+                  <option value="">Todas</option>
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </Select>
+              </Field>
+              <Field label="Cuenta" htmlFor="f-acc">
+                <Select id="f-acc" value={accountFilter} onChange={(e) => { setAccountFilter(e.target.value); setPage(1); }}>
+                  <option value="">Todas las cuentas</option>
+                  {(accountsQuery.data ?? []).filter((a) => PAYABLE_FROM.includes(a.type)).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </Select>
+              </Field>
+              <Field label="Estado" htmlFor="f-st">
+                <Select id="f-st" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
+                  <option value="">Todos</option>
+                  <option value="POSTED">Registrados</option>
+                  <option value="VOIDED">Anulados</option>
+                </Select>
+              </Field>
+              <Field label="Buscar" htmlFor="f-q" className="min-w-52 flex-1">
+                <Input id="f-q" placeholder="Concepto, comprobante o número" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+              </Field>
+              {(centerFilter || categoryFilter || accountFilter || statusFilter || search) && (
+                <Button variant="ghost" onClick={() => { setCenterFilter(''); setCategoryFilter(''); setAccountFilter(''); setStatusFilter(''); setSearch(''); setPage(1); }}>Limpiar filtros</Button>
+              )}
             </div>
           </Card>
 
           {data && (
             <div data-tour="gas-resumen" className="mb-4 grid gap-4 lg:grid-cols-[minmax(0,14rem)_1fr_1fr]">
-              <Stat label="Total del período" value={fmtMoney(data.totalAmount)} hint="Sin gastos anulados" />
+              <Stat label="Total del período" value={fmtMoney(data.totalAmount)} hint="Con los filtros aplicados, sin gastos anulados" />
               <SummaryCard title="Por centro de costo" rows={data.byCostCenter.map((r) => ({ key: r.id, label: `${r.code} · ${r.name}`, total: r.total }))} grand={data.totalAmount} />
               <SummaryCard title="Por categoría" rows={data.byCategory.map((r) => ({ key: r.id, label: r.name, total: r.total }))} grand={data.totalAmount} />
             </div>

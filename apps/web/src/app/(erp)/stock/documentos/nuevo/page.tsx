@@ -148,14 +148,14 @@ function NewStockDoc() {
           <div className="flex items-center gap-2" data-tour="stockdoc-nuevo-grilla">
             <Grid3x3 className="size-4 text-muted" aria-hidden />
             <Select aria-label="Cargar por grilla" value={gridProduct} onChange={(e) => setGridProduct(e.target.value)}>
-              <option value="">Cargar prendas por grilla talle × color…</option>
+              <option value="">Cargar prendas por grilla talle × acabado…</option>
               {products.data?.rows.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
             </Select>
           </div>
         </div>
         {gridProduct && matrix.data && (
           <div className="mt-4 rounded-md border border-border p-3">
-            <p className="mb-2 text-sm font-medium">{matrix.data.product.name}: cantidades por talle y color (el número gris es el disponible)</p>
+            <p className="mb-2 text-sm font-medium">{matrix.data.product.name}: cantidades por talle y acabado (el número gris es el disponible)</p>
             <VariantGrid
               sizes={matrix.data.sizes}
               colors={matrix.data.colors}

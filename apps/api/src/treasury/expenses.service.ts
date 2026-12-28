@@ -246,6 +246,12 @@ export class ExpensesService {
           : {}),
         ...(q.costCenterId ? { costCenterId: q.costCenterId } : {}),
         ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+        ...(q.cashAccountId ? { cashAccountId: q.cashAccountId } : {}),
+        ...(q.supplierId ? { supplierId: q.supplierId } : {}),
+        ...(q.status ? { status: q.status } : {}),
+        ...(q.q
+          ? { OR: [{ description: { contains: q.q, mode: 'insensitive' as const } }, { documentReference: { contains: q.q, mode: 'insensitive' as const } }, { number: { contains: q.q, mode: 'insensitive' as const } }] }
+          : {}),
       };
       const posted = { ...where, status: 'POSTED' as const };
       const [rows, total, byCostCenter, byCategory] = await Promise.all([

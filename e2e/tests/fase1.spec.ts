@@ -38,14 +38,14 @@ test('alta de modelo genera la matriz talle × color', async ({ page }) => {
   await page.getByLabel('Código del modelo').fill(code);
   await page.getByLabel('Nombre comercial').fill('Ranita E2E');
   await page.getByLabel('Escala de talles').selectOption({ label: 'Bebé (RN, 0-3, 3-6, 6-9, 9-12)' });
-  for (const color of ['Blanco', 'Rosa', 'Celeste', 'Beige']) await page.getByRole('button', { name: color, exact: true }).click();
-  await expect(page.getByText('Se van a generar 20 variantes')).toBeVisible();
+  for (const color of ['Liso', 'Estampado']) await page.getByRole('button', { name: color, exact: true }).click();
+  await expect(page.getByText('Se van a generar 10 variantes')).toBeVisible();
   await shot(page, '02-nuevo-modelo');
   await page.getByRole('button', { name: 'Crear modelo' }).click();
   await expect(page.getByRole('heading', { name: 'Ranita E2E' })).toBeVisible();
-  await expect(page.getByText(`Modelo ${code} · 20 variantes`)).toBeVisible();
+  await expect(page.getByText(`Modelo ${code} · 10 variantes`)).toBeVisible();
   await page.getByRole('tab', { name: 'SKU' }).click();
-  await expect(page.getByRole('grid').getByText(`${code}-ROS-3-6`)).toBeVisible();
+  await expect(page.getByRole('grid').getByText(`${code}-EST-3-6`)).toBeVisible();
   await shot(page, '03-matriz-modelo');
 });
 
@@ -54,7 +54,7 @@ test('matriz del Body manga larga muestra stock por talle y color', async ({ pag
   await page.goto('/catalogo');
   await page.getByText('Body manga larga').click();
   await expect(page.getByRole('grid')).toBeVisible();
-  await expect(page.getByRole('rowheader', { name: /Rosa/ })).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: /Estampado/ })).toBeVisible();
   await shot(page, '04-matriz-stock');
 });
 

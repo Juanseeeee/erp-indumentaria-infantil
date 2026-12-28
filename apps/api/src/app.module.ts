@@ -39,6 +39,7 @@ import { ArcaService } from './sales/arca.service';
 import { SalesInvoicesService } from './sales/sales-invoices.service';
 import { ReceiptsService } from './sales/receipts.service';
 import { SalesPdfService } from './sales/sales-pdf.service';
+import { InvoicingPointsService } from './sales/invoicing-points.service';
 import { SalesController } from './sales/sales.controller';
 import { TreasuryController } from './treasury/treasury.controller';
 import { TreasuryService } from './treasury/treasury.service';
@@ -133,6 +134,7 @@ export class StockModule {}
     SalesInvoicesService,
     ReceiptsService,
     SalesPdfService,
+    InvoicingPointsService,
     TreasuryService,
     ChequesService,
     SupplierPaymentsService,

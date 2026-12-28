@@ -92,7 +92,7 @@ describe('centro de reportes', () => {
     expect(byMonth.rows).toHaveLength(1);
     expect(byMonth.rows[0]).toMatchObject({ docs: 1, units: '12', net: '110000.00', share: 100 });
     expect(byMonth.totals).toMatchObject({ docs: 1, net: '110000.00' });
-    expect(byMonth.subtitle).toMatch(/^Del \d\d\/\d\d\/\d{4} al .* · Agrupar por: Mes$/);
+    expect(byMonth.subtitle).toMatch(/^Del \d\d\/\d\d\/\d{4} al .* · Agrupar por: Mes · Comprobantes: Todos$/);
 
     const byProduct = await run('ventas', { groupBy: 'product' });
     expect(byProduct.rows.map((r: { label: string; code: string; net: string; share: number }) => [r.label, r.code, r.net, r.share])).toEqual([

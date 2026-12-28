@@ -56,7 +56,7 @@ function render(build: (doc: Doc) => void, title: string): Promise<Buffer> {
 /** Encabezado: emisor a la izquierda, letra al centro, tipo y número a la derecha. */
 function header(
   doc: Doc,
-  company: { legalName: string; cuit: string; address: string | null; taxCondition?: string } | null,
+  company: { legalName: string; cuit: string; address: string | null; taxCondition?: string; grossIncome?: string | null; activityStart?: Date | string | null } | null,
   title: string,
   number: string,
   letter: string,
@@ -69,6 +69,8 @@ function header(
   if (company?.address) doc.text(company.address, { width: 220 });
   doc.text(`CUIT ${company?.cuit ?? ''}`, { width: 220 });
   if (company?.taxCondition) doc.text(TAX[company.taxCondition] ?? company.taxCondition, { width: 220 });
+  if (company?.grossIncome) doc.text(`Ingresos brutos: ${company.grossIncome}`, { width: 220 });
+  if (company?.activityStart) doc.text(`Inicio de actividades: ${date(company.activityStart)}`, { width: 220 });
   const mid = doc.page.width / 2;
   doc.fillColor('#000000').lineWidth(1.5).rect(mid - 22, top, 44, 44).stroke();
   doc.font('Helvetica-Bold').fontSize(26).text(letter, mid - 22, top + 9, { width: 44, align: 'center' });
@@ -171,10 +173,12 @@ export class SalesPdfService {
     const letter = d.docType.slice(-1);
     const number = `${pad(d.pointOfSale, 5)}-${pad(d.number, 8)}`;
     const discriminates = letter === 'A';
+    const internal = letter === 'X';
     const buffer = await render((doc) => {
-      header(doc, d.company, d.label.replace(/ [ABC]$/, ''), `N° ${number}`, letter, [
+      header(doc, d.company, d.label.replace(/ [ABCX]$/, ''), `N° ${number}`, letter, [
         `Fecha ${date(d.issueDate)}`,
         d.dueDate ? `Vencimiento ${date(d.dueDate)}` : '',
+        internal ? 'Documento no válido como factura' : '',
       ].filter(Boolean));
       party(doc, 'Cliente', d.party, d.related ? [`Asociado a ${d.related.docType} ${pad(d.related.pointOfSale, 5)}-${pad(d.related.number ?? 0, 8)}`] : []);
       const rows = d.lines.map((l) => {

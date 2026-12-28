@@ -27,6 +27,7 @@ interface Doc {
   cae: string | null;
   caeDueDate: string | null;
   arcaMode: string | null;
+  invoicingPoint: { id: string; name: string; kind: string } | null;
   arcaResult: { messages?: string[] } | null;
   notes: string | null;
   seller: string | null;
@@ -96,6 +97,7 @@ export default function SalesDocumentPage({ params }: { params: Promise<{ id: st
     <div className="max-w-4xl">
       <div className="print-hide mb-4 flex flex-wrap items-center gap-2" data-tour="comprobante-detalle-estado">
         <Badge tone={stTone}>{stLabel}</Badge>
+        {d.invoicingPoint && <Badge tone={d.invoicingPoint.kind === 'INTERNAL' ? 'neutral' : 'accent'}>Punto: {d.invoicingPoint.name}</Badge>}
         {d.openAmount !== null && isInvoice && <Badge tone={isZero(d.openAmount) ? 'success' : 'warning'}>{isZero(d.openAmount) ? 'Cancelada' : `Pendiente ${fmtMoney(d.openAmount)}`}</Badge>}
         <div className="ml-auto flex flex-wrap gap-2" data-tour="comprobante-detalle-acciones">
           {d.status === 'PENDING_AUTH' && <Can perm="sales.invoice"><Button data-tour="comprobante-detalle-reintentar" loading={retry.isPending} onClick={() => retry.mutate()}>Reintentar autorización</Button></Can>}
@@ -173,7 +175,7 @@ export default function SalesDocumentPage({ params }: { params: Promise<{ id: st
           title={d.label}
           letter={letter}
           number={fmtFiscal(d).split(' ')[1] ?? ''}
-          meta={<><p className="text-muted">Fecha {fmtDate(d.issueDate)}</p>{d.dueDate && <p className="text-muted">Vence {fmtDate(d.dueDate)}</p>}</>}
+          meta={<><p className="text-muted">Fecha {fmtDate(d.issueDate)}</p>{d.dueDate && <p className="text-muted">Vence {fmtDate(d.dueDate)}</p>}{letter === 'X' && <p className="font-medium">Documento no válido como factura</p>}</>}
         />
         <div className="my-4 grid gap-2 text-sm sm:grid-cols-2">
           <div>
@@ -228,7 +230,11 @@ export default function SalesDocumentPage({ params }: { params: Promise<{ id: st
         </dl>
         {letter === 'B' && <p className="mt-2 text-xs text-muted">IVA contenido: {fmtMoney(d.vatTotal)} (Ley 27.743, régimen de transparencia fiscal).</p>}
         <div className="mt-6 flex flex-wrap justify-between gap-2 border-t border-border pt-3 text-sm">
-          <p>CAE: <span className="num font-medium">{d.cae ?? '—'}</span> · Vto. CAE: {fmtDate(d.caeDueDate)}</p>
+          {letter === 'X' ? (
+            <p className="text-muted">Comprobante interno: no se informa a ARCA.</p>
+          ) : (
+            <p>CAE: <span className="num font-medium">{d.cae ?? '—'}</span> · Vto. CAE: {fmtDate(d.caeDueDate)}</p>
+          )}
           {d.arcaMode === 'SIMULATED' && <p className="font-semibold text-danger">COMPROBANTE DE PRUEBA · CAE SIMULADO · SIN VALIDEZ FISCAL</p>}
         </div>
         {d.notes && <p className="mt-2 text-sm text-muted">{d.notes}</p>}

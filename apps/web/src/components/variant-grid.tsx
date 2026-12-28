@@ -24,10 +24,10 @@ export interface GridCell {
 }
 
 /**
- * Grilla talle × color: componente central del ERP (catálogo, pedidos, OP, conteos).
+ * Grilla talle × acabado (liso / estampado): componente central del ERP (catálogo, pedidos, OP, conteos).
  *  - Modo lectura: muestra el dato contextual de cada celda (stock disponible).
  *  - Modo edición: cantidades por celda, navegación con flechas/Enter, totales por fila y columna,
- *    y pegado desde Excel (filas = colores, columnas = talles).
+ *    y pegado desde Excel (filas = acabados, columnas = talles).
  */
 export function VariantGrid({
   sizes,
@@ -106,7 +106,7 @@ export function VariantGrid({
       <table className="w-full border-separate border-spacing-0 text-sm" role="grid">
         <thead>
           <tr>
-            <th className="sticky left-0 z-10 bg-surface px-3 py-2 text-left text-xs font-medium text-muted uppercase">Color \ Talle</th>
+            <th className="sticky left-0 z-10 bg-surface px-3 py-2 text-left text-xs font-medium text-muted uppercase">Acabado \ Talle</th>
             {sizes.map((s) => (
               <th key={s.id} className="px-2 py-2 text-center text-xs font-semibold">
                 {s.code}
@@ -120,7 +120,7 @@ export function VariantGrid({
             <tr key={color.id}>
               <th scope="row" className="sticky left-0 z-10 border-t border-border bg-surface px-3 py-1.5 text-left font-medium whitespace-nowrap">
                 <span className="inline-flex items-center gap-2">
-                  <span className="size-3 rounded-full border border-border" style={{ background: color.hex ?? 'transparent' }} aria-hidden />
+                  {color.hex && <span className="size-3 rounded-full border border-border" style={{ background: color.hex }} aria-hidden />}
                   {color.name}
                 </span>
               </th>

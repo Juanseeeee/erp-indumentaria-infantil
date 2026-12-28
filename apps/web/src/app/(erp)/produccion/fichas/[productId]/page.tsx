@@ -24,6 +24,8 @@ interface Version {
   status: 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
   stageIds: string[];
   instructions: string | null;
+  laborMinutes: string | null;
+  cutCost: string | null;
   activatedAt: string | null;
   materials: MaterialLine[];
 }
@@ -33,7 +35,11 @@ interface SheetResponse {
   items: { id: string; sku: string; name: string }[];
   colorIds: string[];
   sizeIds: string[];
-  estimate: { missingCostItemIds: string[]; variants: { itemId: string; sku: string; materials: string | null; total: string | null; error: string | null }[] } | null;
+  estimate: {
+    missingCostItemIds: string[];
+    perUnit: { laborMinutes: string | null; laborCostPerMinute: string; labor: string; cutting: string; workshopRates: { workshopId: string; workshop: string; price: string }[] } | null;
+    variants: { itemId: string; sku: string; materials: string | null; total: string | null; error: string | null }[];
+  } | null;
 }
 
 const empty = (): MaterialLine => ({ materialItemId: null, byGarmentColor: false, colorMap: {}, qtyPerUnit: '', sizeQty: {}, wastePct: '0', notes: null });
@@ -53,6 +59,8 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
   const [lines, setLines] = useState<MaterialLine[]>([]);
   const [stageIds, setStageIds] = useState<string[]>([]);
   const [instructions, setInstructions] = useState('');
+  const [laborMinutes, setLaborMinutes] = useState('');
+  const [cutCost, setCutCost] = useState('');
   const versions = data?.sheet?.versions ?? [];
   const draft = versions.find((v) => v.status === 'DRAFT');
   const active = versions.find((v) => v.status === 'ACTIVE');
@@ -63,12 +71,14 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
       setLines(base.materials.map((m) => ({ ...m, sizeQty: Object.fromEntries(Object.entries(m.sizeQty ?? {}).map(([k, v]) => [k, String(v)])) })));
       setStageIds(base.stageIds);
       setInstructions(base.instructions ?? '');
+      setLaborMinutes(base.laborMinutes ? String(Number(base.laborMinutes)) : '');
+      setCutCost(base.cutCost ? String(Number(base.cutCost)) : '');
     }
   }, [draft, active, editing]);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['tech-sheet', productId] });
   const save = useMutation({
-    mutationFn: () => api.put(`/production/tech-sheets/${productId}/draft`, { stageIds, instructions, materials: lines }),
+    mutationFn: () => api.put(`/production/tech-sheets/${productId}/draft`, { stageIds, instructions, laborMinutes: laborMinutes || null, cutCost: cutCost || null, materials: lines }),
     onSuccess: () => { toast.success('Borrador guardado.'); setEditing(false); refresh(); },
     onError: (e) => toast.error(e instanceof ApiError && e.details?.fields ? e.details.fields.map((f) => `${f.path}: ${f.message}`).join(' · ') : e.message),
   });
@@ -132,7 +142,7 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
                     <div className="flex flex-col gap-2">
                       <Select aria-label="Tipo" value={l.byGarmentColor ? 'color' : 'fixed'} onChange={(e) => update(i, { byGarmentColor: e.target.value === 'color' })}>
                         <option value="fixed">Material fijo</option>
-                        <option value="color">Según el color de la prenda</option>
+                        <option value="color">Según el acabado (liso / estampado)</option>
                       </Select>
                       {l.byGarmentColor ? (
                         colors.map((c) => (
@@ -153,7 +163,7 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
                     </div>
                   ) : l.byGarmentColor ? (
                     <>
-                      <span className="font-medium">Según color</span>
+                      <span className="font-medium">Según acabado</span>
                       <ul className="text-xs text-muted">{colors.map((c) => <li key={c.id}>{c.name}: {matName(l.colorMap[c.id] ?? null)}</li>)}</ul>
                     </>
                   ) : (
@@ -239,6 +249,24 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
             <p className="text-sm">{stageIds.length ? stageIds.map(stageName).join(' → ') : 'Todas las etapas activas.'}</p>
           )}
         </Card>
+        <Card className="p-4" tour="ficha-mano-de-obra">
+          <h2 className="mb-2 font-medium">Mano de obra y corte</h2>
+          {editable ? (
+            <div className="flex flex-wrap gap-3">
+              <Field label="Minutos de mano de obra por prenda" htmlFor="lmin" hint="Confección en el taller propio.">
+                <Input id="lmin" className="num w-36 text-right" inputMode="decimal" value={laborMinutes} onChange={(e) => setLaborMinutes(e.target.value.replace(',', '.'))} />
+              </Field>
+              <Field label="Costo de corte por prenda ($)" htmlFor="cut">
+                <Input id="cut" className="num w-36 text-right" inputMode="decimal" value={cutCost} onChange={(e) => setCutCost(e.target.value.replace(',', '.'))} />
+              </Field>
+            </div>
+          ) : (
+            <p className="text-sm">
+              {laborMinutes ? `${laborMinutes} min de mano de obra por prenda` : 'Sin minutos de mano de obra'} · {cutCost ? `corte ${fmtMoney(cutCost)} por prenda` : 'sin costo de corte'}
+            </p>
+          )}
+          <p className="mt-2 text-xs text-muted">El $ por minuto se configura en Configuración de producción → Costos.</p>
+        </Card>
         <Card className="p-4" tour="ficha-instrucciones">
           <h2 className="mb-2 font-medium">Instrucciones</h2>
           {editable ? <Textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={5} /> : <p className="text-sm whitespace-pre-wrap text-muted">{instructions || '—'}</p>}
@@ -254,21 +282,52 @@ export default function TechSheetPage({ params }: { params: Promise<{ productId:
 
       {data.estimate && can('costs.view') && (
         <Card className="mt-6 overflow-x-auto" tour="ficha-costo">
-          <h2 className="border-b border-border px-4 py-3 font-medium">Costo estimado de materiales por prenda (versión vigente)</h2>
+          <h2 className="border-b border-border px-4 py-3 font-medium">Costo estimado por prenda (versión vigente)</h2>
+          {data.estimate.perUnit && (
+            <div className="border-b border-border px-4 py-3 text-sm">
+              <p>
+                Por prenda, además de los materiales: <strong>corte {fmtMoney(data.estimate.perUnit.cutting)}</strong> y{' '}
+                <strong>mano de obra propia {fmtMoney(data.estimate.perUnit.labor)}</strong>
+                {data.estimate.perUnit.laborMinutes ? ` (${data.estimate.perUnit.laborMinutes} min × ${fmtMoney(data.estimate.perUnit.laborCostPerMinute)})` : ''}.
+              </p>
+              {data.estimate.perUnit.workshopRates.length > 0 && (
+                <p className="mt-1 text-muted">
+                  Si se cose en un taller, en lugar de la mano de obra propia va su tarifa:{' '}
+                  {data.estimate.perUnit.workshopRates.map((r) => `${r.workshop} ${fmtMoney(r.price)}`).join(' · ')}.
+                </p>
+              )}
+            </div>
+          )}
           {data.estimate.missingCostItemIds.length > 0 && (
             <p className="px-4 pt-3 text-xs text-warning">Hay materiales sin costo cargado: el estimado está incompleto.</p>
           )}
           <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted uppercase">
+                <th className="px-4 py-2 text-left">Variante</th>
+                <th className="px-4 py-2 text-right">Materiales</th>
+                <th className="px-4 py-2 text-right">Total en planta</th>
+              </tr>
+            </thead>
             <tbody>
               {data.estimate.variants.map((v) => (
                 <tr key={v.itemId} className="border-b border-border last:border-0">
                   <td className="px-4 py-2">{v.sku}</td>
-                  <td className="num px-4 py-2 text-right">{v.error ? <span className="text-danger">{v.error}</span> : fmtMoney(v.materials)}</td>
+                  {v.error ? (
+                    <td colSpan={2} className="px-4 py-2 text-right text-danger">{v.error}</td>
+                  ) : (
+                    <>
+                      <td className="num px-4 py-2 text-right">{fmtMoney(v.materials)}</td>
+                      <td className="num px-4 py-2 text-right font-medium">{fmtMoney(v.total)}</td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="px-4 py-2 text-xs text-muted">A costo promedio actual. Se le suma la tarifa del taller al recibir. Es una estimación, no un costo contable.</p>
+          <p className="px-4 py-2 text-xs text-muted">
+            Materiales a costo promedio actual. «Total en planta» = materiales + corte + mano de obra propia (sin gastos indirectos). Es una estimación, no un costo contable.
+          </p>
         </Card>
       )}
     </div>

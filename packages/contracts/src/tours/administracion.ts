@@ -206,6 +206,46 @@ export const TOURS_ADMINISTRACION: Tour[] = [
 
   // ───────────────────────── Configuración: empresa ─────────────────────────
   {
+    id: 'admin-puntos-facturacion',
+    area: 'Administración',
+    title: 'Configurar los puntos de facturación (Caro, Fer, Eventual)',
+    description: 'Dar de alta cada titular con su CUIT y punto de venta de ARCA, y el punto eventual que emite comprobante X.',
+    permissions: ['settings.company.edit'],
+    keywords: ['punto de venta', 'puntos de facturacion', 'facturar con otro cuit', 'dos cuit', 'caro', 'fer', 'eventual', 'comprobante x', 'factura sin arca', 'titular', 'certificado arca', 'homologacion'],
+    steps: [
+      {
+        route: '/configuracion',
+        target: 'config-tab-empresa',
+        title: 'Empresa y aprobaciones',
+        body: 'En «Configuración», pestaña «Empresa y aprobaciones». Tocá **Siguiente**.',
+      },
+      {
+        route: '/configuracion',
+        target: 'config-puntos-facturacion',
+        title: 'Puntos de facturación',
+        body: 'Cada fila es un punto: titular, CUIT y condición, punto de venta y conexión con ARCA (simulado, homologación o producción).',
+      },
+      {
+        route: '/configuracion',
+        target: 'config-puntos-nuevo',
+        title: 'Nuevo punto',
+        body: 'Tocá «Nuevo punto» (o «Editar» en uno existente).',
+      },
+      {
+        route: '/configuracion',
+        target: 'config-puntos-form',
+        title: 'Los datos',
+        body: '«Factura electrónica (ARCA)»: titular, CUIT, condición (Monotributo → factura C), ingresos brutos, inicio de actividades, domicilio y punto de venta habilitado para Web Services. «Interno»: comprobante X sin ARCA. Marcá el predeterminado.',
+      },
+      {
+        route: '/configuracion',
+        target: 'config-puntos-guardar',
+        title: 'Guardar',
+        body: 'Tocá «Guardar». Un punto que ya emitió no cambia de CUIT ni de punto de venta: se crea otro.',
+      },
+    ],
+  },
+  {
     id: 'admin-configurar-iva',
     area: 'Administración',
     title: 'Configurar el IVA de la empresa',
@@ -396,16 +436,16 @@ export const TOURS_ADMINISTRACION: Tour[] = [
   {
     id: 'color-agregar',
     area: 'Administración',
-    title: 'Agregar un color',
-    description: 'Dar de alta un color con su código para el SKU y su muestra.',
+    title: 'Agregar un acabado',
+    description: 'Dar de alta un acabado con su código para el SKU y su muestra.',
     permissions: ['settings.master.manage'],
-    keywords: ['agregar color', 'nuevo color', 'crear color', 'colores', 'codigo de color', 'muestra de color', 'color del sku', 'variante de color', 'paleta'],
+    keywords: ['agregar acabado', 'nuevo acabado', 'liso', 'estampado', 'acabados', 'agregar color', 'colores', 'bordado', 'variante de acabado'],
     steps: [
       {
         route: '/configuracion',
         target: 'config-tab-colores',
-        title: 'Colores',
-        body: 'Tocá la pestaña «Colores» y después tocá **Siguiente**.',
+        title: 'Acabados',
+        body: 'Tocá la pestaña «Acabados» y después tocá **Siguiente**.',
       },
       {
         route: '/configuracion',
@@ -415,9 +455,9 @@ export const TOURS_ADMINISTRACION: Tour[] = [
       },
       {
         route: '/configuracion',
-        target: 'config-color-muestra',
-        title: 'Muestra',
-        body: 'Tocá «Muestra» para elegir cómo se ve el color en las pantallas.',
+        target: 'config-color-nombre',
+        title: 'Nombre',
+        body: 'El nombre que se ve en las grillas y pedidos, por ejemplo «Liso», «Estampado» o «Bordado».',
       },
       {
         route: '/configuracion',

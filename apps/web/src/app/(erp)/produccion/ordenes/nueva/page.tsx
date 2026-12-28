@@ -63,7 +63,7 @@ export default function NewProductionOrderPage() {
 
   return (
     <div className="max-w-5xl">
-      <PageHeader title="Nueva orden de producción" description="Elegí el modelo y cargá las cantidades por talle y color. Podés pegar desde Excel." />
+      <PageHeader title="Nueva orden de producción" description="Elegí el modelo y cargá las cantidades por talle y acabado (liso / estampado). Podés pegar desde Excel." />
       <Card className="mb-4 grid grid-cols-1 gap-4 p-4 sm:grid-cols-3">
         <Field tour="op-nueva-modelo" label="Modelo" htmlFor="product" className="sm:col-span-3">
           <Select id="product" value={productId} onChange={(e) => { setProductId(e.target.value); setQty({}); }}>
@@ -105,7 +105,7 @@ export default function NewProductionOrderPage() {
           {matrix.data ? (
             <>
               <div className="mb-3 flex flex-wrap items-end gap-2" data-tour="op-nueva-curva">
-                <Field label="Curva: prendas por talle y color" htmlFor="curve">
+                <Field label="Curva: prendas por talle y acabado" htmlFor="curve">
                   <Input id="curve" className="w-24" inputMode="numeric" value={curve} onChange={(e) => setCurve(e.target.value.replace(/\D/g, ''))} />
                 </Field>
                 <Button

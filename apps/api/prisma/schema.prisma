@@ -951,9 +951,36 @@ model FiscalDocument {
   createdBy         String               @map("created_by") @db.Uuid
   lines             FiscalDocumentLine[]
 
-  @@unique([companyId, direction, partyId, docType, pointOfSale, number])
+  /// Punto de facturación (emisor) de las ventas. La unicidad de números se controla con índices parciales
+  /// en SQL: compras por proveedor; ventas por punto de facturación.
+  invoicingPointId  String?              @map("invoicing_point_id") @db.Uuid
   @@index([companyId, partyId])
+  @@index([invoicingPointId])
   @@map("fiscal_documents")
+}
+
+/// Punto de facturación: un emisor con su CUIT y punto de venta de ARCA, o un punto interno (comprobante X, sin CAE).
+model InvoicingPoint {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  name          String
+  /// ARCA | INTERNAL
+  kind          String
+  legalName     String    @map("legal_name")
+  cuit          String?
+  taxCondition  String?   @map("tax_condition")
+  address       String?
+  grossIncome   String?   @map("gross_income")
+  activityStart DateTime? @map("activity_start") @db.Date
+  pointOfSale   Int       @map("point_of_sale")
+  /// SIMULATED | HOMOLOGATION | PRODUCTION
+  arcaMode      String    @default("SIMULATED") @map("arca_mode")
+  isDefault     Boolean   @default(false) @map("is_default")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([companyId, name])
+  @@map("invoicing_points")
 }
 
 model FiscalDocumentLine {
@@ -1057,6 +1084,10 @@ model TechSheetVersion {
   /// Etapas que recorre la prenda (ids de production_stages, en orden).
   stageIds     String[]            @map("stage_ids") @db.Uuid
   instructions String?
+  /// Minutos de mano de obra propia por prenda (se valorizan con production.laborCostPerMinute).
+  laborMinutes Decimal?            @map("labor_minutes") @db.Decimal(10, 2)
+  /// Costo de corte por prenda.
+  cutCost      Decimal?            @map("cut_cost") @db.Decimal(18, 2)
   activatedAt  DateTime?           @map("activated_at") @db.Timestamptz
   activatedBy  String?             @map("activated_by") @db.Uuid
   createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz
@@ -1325,6 +1356,9 @@ model ProductionCostSnapshot {
   kind       String
   materials  Decimal  @db.Decimal(18, 2)
   workshop   Decimal  @db.Decimal(18, 2)
+  /// Mano de obra propia (minutos × $/minuto).
+  labor      Decimal  @default(0) @db.Decimal(18, 2)
+  cutting    Decimal  @default(0) @db.Decimal(18, 2)
   overhead   Decimal  @db.Decimal(18, 2)
   total      Decimal  @db.Decimal(18, 2)
   goodUnits  Decimal  @map("good_units") @db.Decimal(18, 4)

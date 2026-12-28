@@ -118,7 +118,7 @@ test('gasto con centro de costo: suma en el resumen y se puede anular', async ({
   await login(page, 'tesoreria@ositos.demo');
   await page.goto('/gastos');
   await page.getByRole('button', { name: 'Nuevo gasto' }).click();
-  await page.getByLabel('Categoría').selectOption({ label: 'Fletes y envíos' });
+  await page.getByLabel('Categoría', { exact: true }).first().selectOption({ label: 'Fletes y envíos' });
   await page.getByLabel('Centro de costo').first().selectOption({ label: 'LOG · Logística' });
   await page.getByLabel('Pagado desde').selectOption({ label: 'Banco Provincia cta. cte.' });
   await page.getByLabel('Concepto').fill(concept);
@@ -154,7 +154,7 @@ test('extracto bancario: importa, concilia sola la coincidencia inequívoca y re
   // Un gasto pagado por banco: el extracto lo va a traer como débito.
   await page.goto('/gastos');
   await page.getByRole('button', { name: 'Nuevo gasto' }).click();
-  await page.getByLabel('Categoría').selectOption({ label: 'Fletes y envíos' });
+  await page.getByLabel('Categoría', { exact: true }).first().selectOption({ label: 'Fletes y envíos' });
   await page.getByLabel('Centro de costo').first().selectOption({ label: 'LOG · Logística' });
   await page.getByLabel('Pagado desde').selectOption({ label: 'Banco Provincia cta. cte.' });
   await page.getByLabel('Concepto').fill(concept);
@@ -238,7 +238,7 @@ test('cierre de período: bloquea fechas cerradas y solo Dirección reabre', asy
     await page.goto('/gastos');
     await page.getByRole('button', { name: 'Nuevo gasto' }).click();
     await page.getByLabel('Fecha', { exact: true }).fill(until);
-    await page.getByLabel('Categoría').selectOption({ label: 'Fletes y envíos' });
+    await page.getByLabel('Categoría', { exact: true }).first().selectOption({ label: 'Fletes y envíos' });
     await page.getByLabel('Centro de costo').first().selectOption({ label: 'LOG · Logística' });
     await page.getByLabel('Pagado desde').selectOption({ label: 'Banco Provincia cta. cte.' });
     await page.getByLabel('Concepto').fill('Gasto en período cerrado');
@@ -289,7 +289,7 @@ test('gasto recurrente: se crea la plantilla, se registra el mes y se desactiva'
   await page.getByRole('tab', { name: 'Recurrentes' }).click();
   await page.getByRole('button', { name: 'Nuevo gasto recurrente' }).click();
   await page.getByLabel('Nombre').fill(name);
-  await page.getByLabel('Categoría').selectOption({ label: 'Servicios (luz, gas, internet)' });
+  await page.getByLabel('Categoría', { exact: true }).first().selectOption({ label: 'Servicios (luz, gas, internet)' });
   await page.getByLabel('Centro de costo').selectOption({ label: 'ADM · Administración' });
   await page.getByLabel('Se paga desde').selectOption({ label: 'Banco Provincia cta. cte.' });
   await page.getByLabel('Importe habitual').fill('12500');

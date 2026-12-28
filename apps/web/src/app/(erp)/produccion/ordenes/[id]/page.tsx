@@ -50,7 +50,7 @@ interface Detail {
   stages: { id: string; stageId: string; status: string; completedQty: string; defectQty: string; stage?: { name: string; isExternal: boolean }; workshop: { legalName: string } | null }[];
   dispatches: { id: string; number: string; status: string; sentAt: string; expectedAt: string | null; workshopId: string; workshop?: { legalName: string }; lines: { id: string; kind: string; itemId: string; qty: string; receivedQty: string }[] }[];
   outputs: { id: string; number: string; createdAt: string; workshopId: string | null; settlementId: string | null; lines: { variantItemId: string; approvedQty: string; secondQty: string; scrapQty: string; unitCost: string | null }[] }[];
-  costs: { id: string; kind: string; materials: string; workshop: string; overhead: string; total: string; goodUnits: string; unitCost: string; computedAt: string }[];
+  costs: { id: string; kind: string; materials: string; workshop: string; labor: string; cutting: string; overhead: string; total: string; goodUnits: string; unitCost: string; computedAt: string }[];
 }
 interface Config {
   defectReasons: { id: string; name: string }[];
@@ -850,7 +850,7 @@ function OutputsTab({ o, active, reasons, onDone }: { o: Detail; active: boolean
               {stageDefects > 0 && <> y hubo <strong>{stageDefects}</strong> con falla en el recorrido</>}.
               {totals.approved > okFromStages && (
                 <>
-                  {' '}Precargué {totals.approved} como aprobadas: pasá {totals.approved - okFromStages} a «Segunda» o «Descarte» en el talle y color donde están las fallas (revisalas antes de confirmar).
+                  {' '}Precargué {totals.approved} como aprobadas: pasá {totals.approved - okFromStages} a «Segunda» o «Descarte» en el talle y acabado donde están las fallas (revisalas antes de confirmar).
                 </>
               )}
             </div>
@@ -920,6 +920,8 @@ function CostsTab({ o }: { o: Detail }) {
           <tr className="border-b border-border bg-surface-2/60 text-xs text-muted uppercase">
             <th className="px-3 py-2 text-left">Cálculo</th>
             <th className="px-3 py-2 text-right">Materiales</th>
+            <th className="px-3 py-2 text-right">Corte</th>
+            <th className="px-3 py-2 text-right">Mano de obra</th>
             <th className="px-3 py-2 text-right">Talleres</th>
             <th className="px-3 py-2 text-right">Indirectos</th>
             <th className="px-3 py-2 text-right">Total</th>
@@ -932,6 +934,8 @@ function CostsTab({ o }: { o: Detail }) {
             <tr key={c.id} className="border-b border-border last:border-0">
               <td className="px-3 py-2">{COST_KIND[c.kind] ?? c.kind}<span className="block text-xs text-muted">{fmtDateTime(c.computedAt)}</span></td>
               <td className="num px-3 py-2 text-right">{fmtMoney(c.materials)}</td>
+              <td className="num px-3 py-2 text-right">{fmtMoney(c.cutting)}</td>
+              <td className="num px-3 py-2 text-right">{fmtMoney(c.labor)}</td>
               <td className="num px-3 py-2 text-right">{fmtMoney(c.workshop)}</td>
               <td className="num px-3 py-2 text-right">{fmtMoney(c.overhead)}</td>
               <td className="num px-3 py-2 text-right font-medium">{fmtMoney(c.total)}</td>
@@ -942,8 +946,9 @@ function CostsTab({ o }: { o: Detail }) {
         </tbody>
       </table>
       <p className="p-3 text-xs text-muted">
-        El estimado usa la ficha y el costo promedio de los materiales al liberar (sin taller). El real suma lo efectivamente consumido, la tarifa del taller por
-        prenda aprobada o de segunda y los indirectos configurados, repartido sobre las unidades buenas. No es un resultado contable.
+        El estimado usa la ficha al liberar: materiales a costo promedio + corte + mano de obra propia (como si se cosiera en planta) + indirectos. El real suma lo
+        efectivamente consumido, el corte de todas las prendas ingresadas, la mano de obra propia de lo cosido en planta, la tarifa del taller por prenda aprobada o
+        de segunda de lo cosido afuera y los indirectos, y lo reparte sobre las unidades buenas (las falladas cargan el costo). No es un resultado contable.
       </p>
     </Card>
   );

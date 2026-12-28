@@ -5,6 +5,7 @@ import { DomainError, ErrorCodes, dec, roundMoney } from '@erp/domain-core';
 import { CHEQUE_STATUS_LABELS } from '@erp/domain-finance';
 import type { Tx } from '../prisma/prisma.service';
 import type { RequestContext } from '../common/context';
+import { dateRange } from '../common/date-range';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, NumberingService } from '../common/common.service';
 import { businessDate } from '../common/dates';
@@ -159,9 +160,13 @@ export class ReceiptsService {
     });
   }
 
-  list(ctx: RequestContext, q: { customerId?: string; page: number; pageSize: number }) {
+  list(ctx: RequestContext, q: { customerId?: string; from?: string; to?: string; page: number; pageSize: number }) {
     return this.uow.run(ctx, async (tx) => {
-      const where: Prisma.CustomerReceiptWhereInput = q.customerId ? { customerId: q.customerId } : {};
+      const where: Prisma.CustomerReceiptWhereInput = {
+        ...(q.customerId ? { customerId: q.customerId } : {}),
+        ...(dateRange(q.from, q.to) ? { date: dateRange(q.from, q.to) } : {}),
+      };
+      const agg = await tx.customerReceipt.aggregate({ where: { ...where, status: 'POSTED' }, _sum: { total: true } });
       const [rows, total] = await Promise.all([
         tx.customerReceipt.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize, include: { payments: true } }),
         tx.customerReceipt.count({ where }),
@@ -172,6 +177,7 @@ export class ReceiptsService {
       ]);
       return {
         total,
+        summary: { collected: new Prisma.Decimal(agg._sum.total ?? 0).toFixed(2) },
         rows: rows.map((r) => ({
           ...r,
           total: r.total.toString(),

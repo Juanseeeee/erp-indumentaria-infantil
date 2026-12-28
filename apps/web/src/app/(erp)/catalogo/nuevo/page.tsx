@@ -46,7 +46,7 @@ export default function NewProductPage() {
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Nuevo modelo" description="Al guardar se generan automáticamente todas las combinaciones de talle y color." />
+      <PageHeader title="Nuevo modelo" description="Al guardar se generan automáticamente todas las combinaciones de talle y acabado (liso / estampado)." />
       <form onSubmit={form.handleSubmit((v) => create.mutate(v))} className="flex flex-col gap-4" noValidate>
         <Card className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
           <Field tour="modelo-codigo" label="Código del modelo" htmlFor="code" error={err.code?.message} hint="Se usa como prefijo del SKU. Ej.: BODY-ML">
@@ -132,7 +132,7 @@ export default function NewProductPage() {
             name="colorIds"
             render={({ field }) => (
               <fieldset data-tour="modelo-colores">
-                <legend className="mb-2 text-sm font-medium">Colores</legend>
+                <legend className="mb-2 text-sm font-medium">Acabados (liso / estampado)</legend>
                 <div className="flex flex-wrap gap-2">
                   {md.colors.filter((c) => c.isActive).map((c) => {
                     const selected = field.value?.includes(c.id);

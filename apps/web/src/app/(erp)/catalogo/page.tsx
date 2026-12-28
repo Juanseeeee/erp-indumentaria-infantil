@@ -63,7 +63,7 @@ export default function CatalogPage() {
     <div>
       <PageHeader
         title="Modelos"
-        description="Cada modelo genera sus variantes de talle y color, con SKU, código de barras y stock propios."
+        description="Cada modelo genera sus variantes de talle y acabado (liso / estampado), con SKU, código de barras y stock propios."
         actions={
           <Can perm="catalog.create">
             <LinkButton href="/catalogo/nuevo" tour="catalogo-nuevo">
@@ -106,7 +106,7 @@ export default function CatalogPage() {
           <EmptyState
             icon={<Package className="size-8" />}
             title={q ? 'No hay modelos que coincidan' : 'Todavía no hay modelos'}
-            description="Un modelo (por ejemplo, Body manga larga) agrupa todas sus combinaciones de talle y color."
+            description="Un modelo (por ejemplo, Body manga larga) agrupa todas sus combinaciones de talle y acabado."
             action={!q && <LinkButton href="/catalogo/nuevo">Crear el primer modelo</LinkButton>}
           />
         }

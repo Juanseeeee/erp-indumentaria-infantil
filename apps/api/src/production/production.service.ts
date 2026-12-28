@@ -15,7 +15,7 @@ import {
 import type { Tx } from '../prisma/prisma.service';
 import { can, RequestContext } from '../common/context';
 import { UnitOfWork } from '../common/unit-of-work';
-import { AuditService, NumberingService } from '../common/common.service';
+import { AuditService, NumberingService, readSetting } from '../common/common.service';
 import { StockService } from '../inventory/stock.service';
 import { PurchasingService } from '../purchasing/purchasing.service';
 import { toBomLines } from './techsheets.service';
@@ -96,6 +96,13 @@ export class ProductionService {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT i.id FROM items i JOIN uoms u ON u.id = i.base_uom_id WHERE i.id = ANY(${itemIds}::uuid[]) AND u.dimension = 'UNIT'`;
     return new Set(rows.map((r) => r.id));
+  }
+
+  /** Mano de obra propia y corte por prenda de una versión de ficha, ya valorizados. */
+  private async unitExtras(tx: Tx, companyId: string, versionId: string) {
+    const v = await tx.techSheetVersion.findUniqueOrThrow({ where: { id: versionId }, select: { laborMinutes: true, cutCost: true } });
+    const rate = dec(String(await readSetting(tx, companyId, 'production.laborCostPerMinute', '0')));
+    return { labor: roundMoney(dec(v.laborMinutes?.toString() ?? '0').times(rate)), cutting: dec(v.cutCost?.toString() ?? '0'), laborMinutes: v.laborMinutes?.toString() ?? null, laborRate: rate.toString() };
   }
 
   private async materialCostMap(tx: Tx, itemIds: string[], warehouseId: string) {
@@ -270,11 +277,18 @@ export class ProductionService {
           data: stageIds.map((stageId, i) => ({ companyId: ctx.companyId, orderId: o.id, stageId, sortOrder: i })),
         });
 
-        // Costo estimado (materiales a costo promedio actual; la tarifa de taller se suma al recibir).
+        // Costo estimado: materiales a costo promedio actual + corte + mano de obra propia (como si se cosiera
+        // en planta). Si la confección va a un taller, en el costo real la tarifa del taller reemplaza la mano de obra.
         const costMap = await this.materialCostMap(tx, [...req.keys()], o.materialsWarehouseId);
         const gs = await this.garments(tx, o.lines.map((l) => ({ variantItemId: l.variantItemId, qty: l.plannedQty.toString() })));
         const materialsTotal = roundMoney(sum(gs.map((g) => estimateUnitCost(bom, g, costMap).materials.times(g.qty))));
         const plannedUnits = sum(o.lines.map((l) => l.plannedQty.toString()));
+        const extras = await this.unitExtras(tx, ctx.companyId, version.id);
+        const laborTotal = roundMoney(extras.labor.times(plannedUnits));
+        const cuttingTotal = roundMoney(extras.cutting.times(plannedUnits));
+        const overheadSetting = await readSetting(tx, ctx.companyId, 'production.overheadPerUnit', '0');
+        const overheadTotal = roundMoney(dec(String(overheadSetting)).times(plannedUnits));
+        const estTotal = roundMoney(materialsTotal.plus(laborTotal).plus(cuttingTotal).plus(overheadTotal));
         await tx.productionCostSnapshot.create({
           data: {
             companyId: ctx.companyId,
@@ -282,11 +296,13 @@ export class ProductionService {
             kind: 'ESTIMATED',
             materials: materialsTotal.toString(),
             workshop: '0',
-            overhead: '0',
-            total: materialsTotal.toString(),
+            labor: laborTotal.toString(),
+            cutting: cuttingTotal.toString(),
+            overhead: overheadTotal.toString(),
+            total: estTotal.toString(),
             goodUnits: plannedUnits.toString(),
-            unitCost: plannedUnits.gt(0) ? materialsTotal.div(plannedUnits).toDecimalPlaces(6).toString() : '0',
-            detail: { versionNo: version.versionNo, costMap },
+            unitCost: plannedUnits.gt(0) ? estTotal.div(plannedUnits).toDecimalPlaces(6).toString() : '0',
+            detail: { versionNo: version.versionNo, costMap, laborMinutes: extras.laborMinutes, laborCostPerMinute: extras.laborRate },
             computedBy: ctx.userId,
           },
         });
@@ -296,7 +312,7 @@ export class ProductionService {
             status: 'RELEASED',
             techSheetVersionId: version.id,
             releasedAt: new Date(),
-            estimatedUnitCost: plannedUnits.gt(0) ? materialsTotal.div(plannedUnits).toDecimalPlaces(6).toString() : null,
+            estimatedUnitCost: plannedUnits.gt(0) ? estTotal.div(plannedUnits).toDecimalPlaces(6).toString() : null,
             version: { increment: 1 },
           },
         });
@@ -592,6 +608,9 @@ export class ProductionService {
         });
 
         const costMap = await this.materialCostMap(tx, [...new Set(bom.flatMap((b) => [b.materialItemId, ...Object.values(b.colorMap)]).filter((x): x is string => !!x))], o.materialsWarehouseId);
+        // Corte siempre; mano de obra propia solo si se confeccionó en planta (si vino de un taller, va su tarifa).
+        const extras = await this.unitExtras(tx, ctx.companyId, o.techSheetVersionId);
+        const unitExtra = { cutting: extras.cutting, labor: workshopId ? 0 : extras.labor };
         const warnings: string[] = [];
         const touched = input.lines.flatMap((l) => [
           { itemId: l.variantItemId, warehouseId: o.outputWarehouseId },
@@ -616,7 +635,7 @@ export class ProductionService {
             await tx.workshopDispatchLine.update({ where: { id: dl!.id }, data: { receivedQty: { increment: units.toString() } } });
           }
           const [g] = await this.garments(tx, [{ variantItemId: l.variantItemId, qty: units.toString() }]);
-          const est = estimateUnitCost(bom, g!, costMap, rate?.price.toString() ?? '0');
+          const est = estimateUnitCost(bom, g!, costMap, rate?.price.toString() ?? '0', unitExtra);
 
           // Backflush del taller: consume la ficha teórica por las prendas recibidas.
           if (wsWh) {
@@ -714,16 +733,23 @@ export class ProductionService {
     const [mat] = await tx.$queryRaw<{ total: Prisma.Decimal | null }[]>`
       SELECT -SUM(total_cost) AS total FROM stock_movements
       WHERE source_doc_type = ${SRC} AND source_doc_id = ${o.id}::uuid AND type IN ('PROD_ISSUE', 'PROD_RETURN', 'PROD_SCRAP')`;
-    const outLines = await tx.productionOutputLine.findMany({ where: { output: { orderId: o.id } } });
+    const outLines = await tx.productionOutputLine.findMany({ where: { output: { orderId: o.id } }, include: { output: { select: { workshopId: true } } } });
     const workshop = roundMoney(sum(outLines.map((l) => dec(l.workshopRate?.toString() ?? '0').times(dec(l.approvedQty.toString()).plus(l.secondQty.toString())))));
+    // Corte de todo lo ingresado (también lo descartado: se cortó igual); mano de obra propia de lo confeccionado en planta.
+    const extras = o.techSheetVersionId ? await this.unitExtras(tx, ctx.companyId, o.techSheetVersionId) : { labor: dec(0), cutting: dec(0) };
+    const allUnits = sum(outLines.map((l) => dec(l.approvedQty.toString()).plus(l.secondQty.toString()).plus(l.scrapQty.toString())));
+    const plantUnits = sum(outLines.filter((l) => !l.output.workshopId).map((l) => dec(l.approvedQty.toString()).plus(l.secondQty.toString()).plus(l.scrapQty.toString())));
+    const labor = roundMoney(extras.labor.times(plantUnits));
+    const cutting = roundMoney(extras.cutting.times(allUnits));
     const units = sum(outLines.map((l) => dec(l.approvedQty.toString()).plus(l.secondQty.toString())));
     const overheadSetting = await tx.setting.findUnique({ where: { companyId_key: { companyId: ctx.companyId, key: 'production.overheadPerUnit' } } });
     const overhead = roundMoney(dec(String(overheadSetting?.value ?? 0)).times(units));
     const materials = dec(mat?.total?.toString() ?? '0');
-    const r = actualUnitCost({ materials, workshop, overhead, goodUnits: units });
+    const r = actualUnitCost({ materials, workshop, overhead, goodUnits: units, labor, cutting });
     return tx.productionCostSnapshot.create({
       data: {
         companyId: ctx.companyId, orderId: o.id, kind, materials: roundMoney(materials).toString(), workshop: workshop.toString(),
+        labor: labor.toString(), cutting: cutting.toString(),
         overhead: overhead.toString(), total: r.total.toString(), goodUnits: units.toString(), unitCost: r.unitCost.toString(),
         detail: { scrapUnits: sum(outLines.map((l) => l.scrapQty.toString())).toString() }, computedBy: ctx.userId,
       },

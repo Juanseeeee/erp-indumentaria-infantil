@@ -46,11 +46,8 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
   const wh = async (code: string) => (await owner.warehouse.findFirstOrThrow({ where: { companyId, code } })).id;
 
   const tela: Record<string, string> = {
-    BLA: await item('TELA-INTERLOCK-BLA'),
-    ROS: await item('TELA-INTERLOCK-ROS'),
-    CEL: await item('TELA-INTERLOCK-CEL'),
-    BEI: await item('TELA-INTERLOCK-BEI'),
-    GRI: await item('TELA-FRISA-GRI'),
+    LIS: await item('TELA-INTERLOCK-LIS'),
+    EST: await item('TELA-INTERLOCK-EST'),
   };
   const colorMap = async (codes: string[]) => Object.fromEntries(await Promise.all(codes.map(async (c) => [await color(c), tela[c]!])));
   const broche = await item('AVIO-BROCHE-PRESION');
@@ -73,18 +70,20 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
     { materialItemId: hilo, qtyPerUnit: '0.02', wastePct: '0' },
   ];
   const defs = [
-    { code: 'BODY-ML', colors: ['BLA', 'ROS', 'CEL', 'BEI'], tela: [0.42, 0.46, 0.5, 0.55, 0.6], broches: '3', extra: [{ materialItemId: rib, qtyPerUnit: '0.05', wastePct: '5' }] },
-    { code: 'BODY-MC', colors: ['BLA', 'ROS', 'CEL'], tela: [0.35, 0.38, 0.42, 0.46, 0.5], broches: '3', extra: [] },
-    { code: 'PANT-RIB', colors: ['BLA', 'ROS', 'CEL', 'BEI', 'GRI'], tela: [0.3, 0.33, 0.36, 0.4, 0.44], broches: null, extra: [{ materialItemId: elastico, qtyPerUnit: '0.45', wastePct: '3' }] },
-    { code: 'ENT-OSITO', colors: ['BEI', 'GRI', 'CEL'], tela: [0.7, 0.78, 0.86, 0.95, 1.05], broches: '7', extra: [] },
+    { code: 'BODY-ML', colors: ['LIS', 'EST'], tela: [0.42, 0.46, 0.5, 0.55, 0.6], broches: '3', extra: [{ materialItemId: rib, qtyPerUnit: '0.05', wastePct: '5' }] },
+    { code: 'BODY-MC', colors: ['LIS', 'EST'], tela: [0.35, 0.38, 0.42, 0.46, 0.5], broches: '3', extra: [] },
+    { code: 'PANT-RIB', colors: ['LIS', 'EST'], tela: [0.3, 0.33, 0.36, 0.4, 0.44], broches: null, extra: [{ materialItemId: elastico, qtyPerUnit: '0.45', wastePct: '3' }] },
+    { code: 'ENT-OSITO', colors: ['LIS', 'EST'], tela: [0.7, 0.78, 0.86, 0.95, 1.05], broches: '7', extra: [] },
   ];
   for (const d of defs) {
     const p = await byCode(d.code);
     await sheets.saveDraft(ctx, p.id, {
       stageIds: route,
-      instructions: 'Ficha demo. Consumos de tela por talle con 8 % de merma de tizada.',
+      instructions: 'Ficha demo. Tela lisa o estampada según el acabado de la prenda; consumos por talle con 8 % de merma de tizada.',
+      laborMinutes: d.code === 'ENT-OSITO' ? '22' : '12',
+      cutCost: d.code === 'ENT-OSITO' ? '450' : '280',
       materials: [
-        { byGarmentColor: true, colorMap: await colorMap(d.colors), materialItemId: null, qtyPerUnit: String(d.tela[2]), sizeQty: progressive(d.tela), wastePct: '8', notes: 'Tela del color de la prenda' },
+        { byGarmentColor: true, colorMap: await colorMap(d.colors), materialItemId: null, qtyPerUnit: String(d.tela[2]), sizeQty: progressive(d.tela), wastePct: '8', notes: 'Tela lisa o estampada según el acabado' },
         ...(d.broches ? [{ materialItemId: broche, qtyPerUnit: d.broches, wastePct: '2', byGarmentColor: false, colorMap: {}, sizeQty: {}, notes: null }] : []),
         ...[...d.extra, ...common].map((m) => ({ ...m, byGarmentColor: false, colorMap: {}, sizeQty: {}, notes: null })),
       ],
@@ -103,6 +102,9 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
     await config.createRate(ctx, { workshopId: w, productId: (await byCode(code)).id, price, validFrom: new Date('2026-09-01') });
   }
 
+  // Costo de mano de obra propia: sueldo + cargas de una costurera ≈ $110 por minuto (fin de 2026, aproximado).
+  await config.setCosts(ctx, { laborCostPerMinute: '110', overheadPerUnit: '0' });
+
   const MP = await wh('MP');
   const PT = await wh('PT');
   const CUAR = await wh('CUAR');
@@ -118,7 +120,7 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
   // OP 1: Body ML en el taller Rosa (en curso, con recepción parcial).
   const op1 = await production.create(ctx, {
     ...base, productId: (await byCode('BODY-ML')).id, dueDate: days(7),
-    lines: await lines('BODY-ML', { 'ROS-0-3': 30, 'ROS-3-6': 30, 'BLA-0-3': 20, 'BLA-3-6': 20 }),
+    lines: await lines('BODY-ML', { 'EST-0-3': 30, 'EST-3-6': 30, 'LIS-0-3': 20, 'LIS-3-6': 20 }),
   });
   await production.release(ctx, op1.id);
   const op1d = await production.detail(ctx, op1.id);
@@ -131,7 +133,7 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
   const defect = await owner.defectReason.findFirstOrThrow({ where: { companyId, name: 'Costura falla' } });
   const out1 = await production.output(ctx, op1.id, {
     dispatchId: d1.id, notes: 'Primera entrega del taller',
-    lines: (await lines('BODY-ML', { 'ROS-0-3': 30, 'ROS-3-6': 28 })).map((l, i) => ({
+    lines: (await lines('BODY-ML', { 'EST-0-3': 30, 'EST-3-6': 28 })).map((l, i) => ({
       variantItemId: l.variantItemId, approvedQty: i === 0 ? '29' : '27', secondQty: '1', scrapQty: i === 0 ? '0' : '0', defectReasonId: defect.id,
     })),
   });
@@ -143,12 +145,12 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
   // OP 2: Pantalón rib en borrador (planificación).
   await production.create(ctx, {
     ...base, productId: (await byCode('PANT-RIB')).id, dueDate: days(20),
-    lines: await lines('PANT-RIB', { 'GRI-0-3': 15, 'GRI-3-6': 15, 'BEI-3-6': 10 }),
+    lines: await lines('PANT-RIB', { 'LIS-0-3': 15, 'LIS-3-6': 15, 'EST-3-6': 10 }),
   });
 
   // OP 3: Body MC producido en planta, cerrado con costo real.
   const op3 = await production.create(ctx, {
-    ...base, productId: (await byCode('BODY-MC')).id, dueDate: days(-3), lines: await lines('BODY-MC', { 'BLA-RN': 12, 'CEL-RN': 12 }),
+    ...base, productId: (await byCode('BODY-MC')).id, dueDate: days(-3), lines: await lines('BODY-MC', { 'LIS-RN': 12, 'EST-RN': 12 }),
   });
   await production.release(ctx, op3.id);
   const op3d = await production.detail(ctx, op3.id);
@@ -156,23 +158,23 @@ export async function seedFase2(app: INestApplicationContext, owner: PrismaClien
   for (const s of op3d.stages) await production.report(ctx, op3.id, { stageId: s.stageId, qtyGood: '24', qtyDefect: '0', finishStage: true, notes: null, defectReasonId: null });
   await production.output(ctx, op3.id, {
     dispatchId: null, notes: null,
-    lines: (await lines('BODY-MC', { 'BLA-RN': 12, 'CEL-RN': 12 })).map((l, i) => ({ variantItemId: l.variantItemId, approvedQty: i ? '12' : '11', secondQty: '0', scrapQty: i ? '0' : '1', defectReasonId: null })),
+    lines: (await lines('BODY-MC', { 'LIS-RN': 12, 'EST-RN': 12 })).map((l, i) => ({ variantItemId: l.variantItemId, approvedQty: i ? '12' : '11', secondQty: '0', scrapQty: i ? '0' : '1', defectReasonId: null })),
   });
   await production.close(ctx, op3.id);
 
   // OP 4: Enterito liberado con faltante de interlock celeste → solicitud de compra → OC aprobada pendiente de recibir.
   const op4 = await production.create(ctx, {
     ...base, productId: (await byCode('ENT-OSITO')).id, priority: 1, dueDate: days(-1),
-    lines: await lines('ENT-OSITO', { 'CEL-3-6': 60, 'CEL-6-9': 60, 'BEI-3-6': 30 }),
+    lines: await lines('ENT-OSITO', { 'EST-3-6': 60, 'EST-6-9': 60, 'LIS-3-6': 30 }),
   });
   await production.release(ctx, op4.id);
   const req = await production.requestShortages(ctx, op4.id);
   const textil = await party('Textil Algodonera del Oeste SA');
-  const telaCel = req.lines.find((l) => l.itemId === tela.CEL);
+  const telaCel = req.lines.find((l) => l.itemId === tela.EST);
   await purchasing.createOrder(ctx, {
     supplierId: textil, warehouseId: MP, expectedAt: days(3), notes: `Para ${op4.number ?? 'OP'}`,
     requestLineIds: telaCel ? [telaCel.id] : [],
-    lines: [{ itemId: tela.CEL, qty: '200', unitPrice: '7350', vatRate: process.env.SEED_TAX_CONDITION === 'MONOTRIBUTO' ? '0' : '21' }],
+    lines: [{ itemId: tela.EST, qty: '200', unitPrice: '8900', vatRate: process.env.SEED_TAX_CONDITION === 'MONOTRIBUTO' ? '0' : '21' }],
   });
 
   // Compra de avíos recibida y facturada (genera deuda con el proveedor).

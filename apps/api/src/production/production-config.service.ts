@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { DomainError, ErrorCodes } from '@erp/domain-core';
-import { DefectReasonSchema, ProductionStageSchema, WorkshopRateSchema } from '@erp/contracts';
+import { DefectReasonSchema, ProductionStageSchema,
+  ProductionCostSettingsSchema, WorkshopRateSchema } from '@erp/contracts';
 import type { Tx } from '../prisma/prisma.service';
 import type { RequestContext } from '../common/context';
 import { UnitOfWork } from '../common/unit-of-work';
-import { AuditService } from '../common/common.service';
+import { AuditService, readSetting } from '../common/common.service';
 
 /** Configuración de producción: etapas, motivos de falla y tarifas de taller por prenda. */
 @Injectable()
@@ -28,7 +29,12 @@ export class ProductionConfigService {
         }),
       ]);
       const products = await tx.product.findMany({ where: { id: { in: rates.map((r) => r.productId) } }, select: { id: true, code: true, name: true } });
+      const [laborCostPerMinute, overheadPerUnit] = await Promise.all([
+        readSetting(tx, ctx.companyId, 'production.laborCostPerMinute', '0'),
+        readSetting(tx, ctx.companyId, 'production.overheadPerUnit', '0'),
+      ]);
       return {
+        costs: { laborCostPerMinute: String(laborCostPerMinute), overheadPerUnit: String(overheadPerUnit) },
         stages,
         defectReasons,
         workshops,
@@ -39,6 +45,18 @@ export class ProductionConfigService {
           workshop: workshops.find((w) => w.id === r.workshopId),
         })),
       };
+    });
+  }
+
+  /** Costo por minuto de mano de obra propia y gastos indirectos por prenda. */
+  setCosts(ctx: RequestContext, input: z.infer<typeof ProductionCostSettingsSchema>) {
+    return this.uow.run(ctx, async (tx) => {
+      for (const [key, value] of [['production.laborCostPerMinute', input.laborCostPerMinute], ['production.overheadPerUnit', input.overheadPerUnit]] as const) {
+        const k = { companyId: ctx.companyId, key };
+        await tx.setting.upsert({ where: { companyId_key: k }, create: { ...k, value }, update: { value } });
+      }
+      await this.audit.log(tx, ctx, { entity: 'setting', entityId: ctx.companyId, action: 'update_production_costs', diff: input });
+      return input;
     });
   }
 

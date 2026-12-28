@@ -5,6 +5,7 @@ import { DomainError, ErrorCodes, dec, roundMoney } from '@erp/domain-core';
 import { CHEQUE_STATUS_LABELS } from '@erp/domain-finance';
 import type { Tx } from '../prisma/prisma.service';
 import { can, type RequestContext } from '../common/context';
+import { dateRange } from '../common/date-range';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, NumberingService } from '../common/common.service';
 import { businessDate } from '../common/dates';
@@ -249,7 +250,12 @@ export class SupplierPaymentsService {
 
   list(ctx: RequestContext, q: SupplierPaymentQuery) {
     return this.uow.run(ctx, async (tx) => {
-      const where: Prisma.SupplierPaymentWhereInput = { ...(q.supplierId ? { supplierId: q.supplierId } : {}), ...(q.status ? { status: q.status } : {}) };
+      const where: Prisma.SupplierPaymentWhereInput = {
+        ...(q.supplierId ? { supplierId: q.supplierId } : {}),
+        ...(q.status ? { status: q.status } : {}),
+        ...(dateRange(q.from, q.to) ? { date: dateRange(q.from, q.to) } : {}),
+      };
+      const agg = await tx.supplierPayment.aggregate({ where: { ...where, status: 'POSTED' }, _sum: { total: true } });
       const [rows, total] = await Promise.all([
         tx.supplierPayment.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize, include: { lines: true } }),
         tx.supplierPayment.count({ where }),
@@ -260,6 +266,7 @@ export class SupplierPaymentsService {
       ]);
       return {
         total,
+        summary: { paid: new Prisma.Decimal(agg._sum.total ?? 0).toFixed(2) },
         rows: rows.map(({ lines, ...r }) => ({
           ...r,
           total: r.total.toString(),

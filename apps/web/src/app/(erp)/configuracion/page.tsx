@@ -7,12 +7,13 @@ import { api } from '@/lib/api';
 import { fmtMoney, WAREHOUSE_TYPE_LABELS } from '@/lib/format';
 import { useCan, useMasterData } from '@/lib/session';
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, Tabs } from '@/components/ui';
+import { InvoicingPointsCard } from '@/components/invoicing-points-card';
 
 const TABS = [
   { id: 'empresa', label: 'Empresa y aprobaciones', tour: 'config-tab-empresa' },
   { id: 'depositos', label: 'Depósitos', tour: 'config-tab-depositos' },
   { id: 'talles', label: 'Talles', tour: 'config-tab-talles' },
-  { id: 'colores', label: 'Colores', tour: 'config-tab-colores' },
+  { id: 'colores', label: 'Acabados', tour: 'config-tab-colores' },
   { id: 'categorias', label: 'Categorías', tour: 'config-tab-categorias' },
   { id: 'centros', label: 'Centros de costo', tour: 'config-tab-centros' },
   { id: 'temporadas', label: 'Temporadas y colecciones', tour: 'config-tab-temporadas' },
@@ -144,6 +145,7 @@ export default function SettingsPage() {
             canEdit={can('settings.company.edit')}
             mutation={mTax}
           />
+          <InvoicingPointsCard canEdit={can('settings.company.edit')} />
           <PointsOfSaleCard values={company.data.purchasingPointsOfSale} canEdit={can('settings.company.edit')} mutation={mPos} />
           <RuleCard
             tour="config-regla-ajustes"
@@ -214,17 +216,19 @@ export default function SettingsPage() {
 
       {tab === 'colores' && (
         <Card>
-          <InlineForm tour="config-colores-form" loading={mColor.isPending} onSubmit={(f) => mColor.mutate({ code: f.get('code'), name: f.get('name'), hex: f.get('hex') })}>
-            <Field label="Código" htmlFor="ccode" hint="Se usa en el SKU" tour="config-color-codigo"><Input id="ccode" name="code" className="w-24" required /></Field>
-            <Field label="Nombre" htmlFor="cname"><Input id="cname" name="name" required /></Field>
-            <Field label="Muestra" htmlFor="chex" tour="config-color-muestra"><Input id="chex" name="hex" type="color" className="w-16 p-1" defaultValue="#ffffff" /></Field>
+          <p className="border-b border-border px-4 pt-4 pb-2 text-sm text-muted">
+            Cada modelo se fabrica y se vende por talle y <strong>acabado</strong>: por ejemplo, «Liso» o «Estampado». Si más adelante trabajan otro acabado (bordado, sublimado…), se agrega acá.
+          </p>
+          <InlineForm tour="config-colores-form" loading={mColor.isPending} onSubmit={(f) => mColor.mutate({ code: f.get('code'), name: f.get('name'), hex: null })}>
+            <Field label="Código" htmlFor="ccode" hint="Se usa en el SKU (ej.: EST)" tour="config-color-codigo"><Input id="ccode" name="code" className="w-24" required /></Field>
+            <Field label="Nombre" htmlFor="cname" tour="config-color-nombre"><Input id="cname" name="name" required placeholder="Ej.: Bordado" /></Field>
           </InlineForm>
           <List
             items={md.colors.map((c) => ({
               key: c.id,
               main: (
                 <span className="flex items-center gap-2">
-                  <span className="size-4 rounded-full border border-border" style={{ background: c.hex ?? undefined }} aria-hidden />
+                  {c.hex && <span className="size-4 rounded-full border border-border" style={{ background: c.hex }} aria-hidden />}
                   {c.name}
                 </span>
               ),

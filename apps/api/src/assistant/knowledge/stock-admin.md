@@ -88,7 +88,7 @@ No funcionan mientras estás escribiendo en un campo.
 ### Cómo cargar el stock inicial
 1. «Movimientos» › «Stock inicial» (o Ctrl+K › «Cargar stock inicial»). Requiere `inventory.opening`.
 2. Elegí el «Depósito».
-3. Agregá artículos con el buscador («Buscar por SKU, nombre o escanear código de barras…») o con «Cargar prendas por grilla talle × color…» (elegís un modelo y cargás cantidades en la grilla).
+3. Agregá artículos con el buscador («Buscar por SKU, nombre o escanear código de barras…») o con «Cargar prendas por grilla talle × acabado…» (elegís un modelo y cargás cantidades en la grilla).
 4. En cada línea completá «Cantidad» (positiva) y «Costo unitario» (obligatorio). «Lote / partida» es opcional (si no existe, se crea).
 5. «Confirmar (N líneas)».
 
@@ -231,7 +231,7 @@ Por defecto «Desde» es el 1 del mes y «Hasta» es hoy.
 
 ## Configuración
 - Ruta: `/configuracion`. Menú: Administración › «Configuración» (aparece con `settings.master.manage`). Agregar datos maestros requiere `settings.master.manage`; la pestaña de empresa se carga con `settings.company.view` y se edita con `settings.company.edit`. Todos los cambios quedan auditados.
-- Pestañas: «Empresa y aprobaciones», «Depósitos», «Talles», «Colores», «Categorías», «Centros de costo», «Temporadas y colecciones», «Unidades», «Condiciones de pago y zonas».
+- Pestañas: «Empresa y aprobaciones», «Depósitos», «Talles», «Acabados», «Categorías», «Centros de costo», «Temporadas y colecciones», «Unidades», «Condiciones de pago y zonas».
 - En las pestañas de maestros la pantalla **solo permite agregar** (botón «Agregar»): no hay botones para editar, borrar ni desactivar registros existentes.
 
 ### Empresa y aprobaciones
@@ -246,7 +246,7 @@ Por defecto «Desde» es el 1 del mes y «Hasta» es hoy.
 ### Datos maestros
 - **Depósitos**: «Código», «Nombre», «Tipo» («Propio», «Cuarentena», «En tránsito»). Los depósitos de taller se crean solos al dar de alta un taller.
 - **Talles**: «Nombre de la escala» y «Talles (en orden, separados por coma)», p. ej. «RN, 0-3, 3-6». Error: «Hay talles repetidos en la escala.».
-- **Colores**: «Código» (se usa en el SKU), «Nombre», «Muestra» (color).
+- **Acabados**: «Código» (se usa en el SKU, ej. LIS / EST) y «Nombre» (ej. «Liso», «Estampado»). Reemplazan a los acabados: cada modelo se maneja por talle × acabado.
 - **Categorías**: «Nombre» y «Para» («Productos», «Materiales», «Gastos»).
 - **Centros de costo**: «Código» (corto, hasta 20) y «Nombre».
 - **Temporadas y colecciones**: «Temporada» + «Año»; luego «Colección» + «Temporada».
@@ -350,7 +350,7 @@ Los menús y botones aparecen solo con el permiso correspondiente (ver tabla). S
 |---|---|
 | settings.company.view | Ver datos de la empresa |
 | settings.company.edit | Editar datos de la empresa, puntos de venta de proveedores y umbrales de aprobación |
-| settings.master.manage | Administrar datos maestros (unidades, talles, colores, categorías, depósitos, etc.) y ver el menú «Configuración» |
+| settings.master.manage | Administrar datos maestros (unidades, talles, acabados, categorías, depósitos, etc.) y ver el menú «Configuración» |
 | users.view | Ver usuarios y la pantalla de roles |
 | users.manage | Crear usuarios, cambiar sus roles, desactivarlos |
 | roles.manage | Crear y editar roles y sus permisos |
