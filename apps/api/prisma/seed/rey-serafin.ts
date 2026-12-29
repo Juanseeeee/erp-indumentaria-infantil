@@ -171,6 +171,8 @@ async function main() {
     const created = await materialsSvc.create(ctx, {
       sku: m.sku, name: m.name, baseUomId: uom[m.uom]!, categoryId: cat[materialCategory(m)]!, defaultSupplierId: null,
       trackLots: false, minStock: null, reorderQty: null, barcode: null, purchaseUomId: null, fabricWidthCm: null, composition: null, weightGsm: null, colorId: null,
+      // Confección de taller externo (no la colocación de un cierre): se reemplaza por el precio del envío al taller.
+      isWorkshopLabor: m.service && /^(M\.? ?O\.? |MO |TALLER)/i.test(m.name) && !/cierre/i.test(m.name),
     });
     itemBySku[m.sku] = created.itemId;
     await owner.material.update({ where: { itemId: created.itemId }, data: { lastCost: m.cost ?? null } });

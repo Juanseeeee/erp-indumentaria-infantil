@@ -116,6 +116,7 @@ export class MaterialsService {
       composition: input.composition,
       weightGsm: input.weightGsm ?? null,
       colorId: input.colorId ?? null,
+      isWorkshopLabor: input.isWorkshopLabor ?? false,
     };
   }
 }

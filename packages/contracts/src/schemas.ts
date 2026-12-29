@@ -206,6 +206,8 @@ export const MaterialUpsertSchema = z.object({
   composition: optionalText(200),
   weightGsm: zDecimal({ scale: 2 }).optional().nullable(),
   colorId: zUuid().optional().nullable(),
+  /** Es la confección de un taller externo (al recibir de un taller se usa el precio del envío). */
+  isWorkshopLabor: z.boolean().default(false),
 });
 export type MaterialUpsertInput = z.infer<typeof MaterialUpsertSchema>;
 

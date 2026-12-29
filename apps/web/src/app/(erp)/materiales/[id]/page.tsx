@@ -17,6 +17,7 @@ interface Material {
   composition: string | null;
   weightGsm: string | null;
   colorId: string | null;
+  isWorkshopLabor: boolean;
   item: { sku: string; name: string; barcode: string | null; baseUomId: string; trackLots: boolean; minStock: string | null; reorderQty: string | null };
 }
 
@@ -62,6 +63,7 @@ export default function MaterialPage({ params }: { params: Promise<{ id: string 
             composition: data.composition,
             weightGsm: s(data.weightGsm),
             colorId: data.colorId,
+            isWorkshopLabor: data.isWorkshopLabor,
           }}
           onSubmit={(v) => update.mutate(v)}
           submitting={update.isPending}

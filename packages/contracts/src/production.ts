@@ -175,6 +175,8 @@ export const WorkshopDispatchCreateSchema = z.object({
   workshopId: zUuid(),
   expectedAt: optionalDate(),
   notes: optionalText(1000),
+  /** Precio por prenda que cobra el taller (reemplaza en el costo la línea de confección de taller de la ficha). */
+  unitPrice: zMoney().optional().nullable(),
   /** Prendas a confeccionar por variante. */
   garments: z.array(z.object({ variantItemId: zUuid(), qty: positiveQty() })).min(1),
   /** Materiales que viajan con el envío (se transfieren al depósito del taller). */

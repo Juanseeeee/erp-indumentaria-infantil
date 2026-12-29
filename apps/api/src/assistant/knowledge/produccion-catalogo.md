@@ -169,19 +169,19 @@ Con `costs.view` se ve «Costo estimado por prenda (versión vigente)» por SKU,
 ### Costos de producción: mano de obra por minuto, corte y talleres
 - Configuración de producción → pestaña **«Costos»**: «Mano de obra propia: $ por minuto» (sueldos y cargas del personal de confección ÷ minutos trabajados en el mes) y «Gastos indirectos por prenda ($)» (luz, alquiler del taller…) → «Guardar».
 - En cada **ficha técnica**, cuadro «Mano de obra y corte»: «Minutos de mano de obra por prenda» (confección en el taller propio) y «Costo de corte por prenda ($)». Se guardan con la versión de la ficha.
-- **Costo por prenda** = materiales + corte + (minutos × $/minuto si se cose en planta, **o** la tarifa del taller si se cose afuera) + gastos indirectos.
+- **Costo por prenda** = materiales + corte + minutos × $/minuto (trabajo propio: confección en planta, planchado, terminación, empaque) + gastos indirectos. Si la confección la hace un taller externo, la ficha lo tiene como una línea de insumo marcada **«Es la confección de un taller externo»** (por ejemplo «M.O. Externa …» o «Taller Externo …»).
 - La ficha muestra el desglose: corte, mano de obra propia, el % de comisión del vendedor y las tarifas vigentes de cada taller para comparar, y por variante «Materiales», «Total en planta», «Comisión», «Costo final», «Precio lista» y «Margen».
 - En la orden, pestaña «Costos»: columnas Materiales, **Corte**, **Mano de obra**, Talleres, Indirectos, Total, Unidades y Costo unitario.
   - **Estimado** (al liberar): materiales + corte + mano de obra propia de todas las prendas planificadas (como si se cosieran en planta) + indirectos.
-  - **Real** (al cerrar): materiales consumidos + corte de **todas** las prendas ingresadas (también las de descarte, porque se cortaron igual) + mano de obra de lo **cosido en planta** + tarifa del taller × prendas aprobadas y de segunda **recibidas de talleres** + indirectos. Se reparte sobre las unidades buenas (aprobadas + segunda): las falladas cargan el costo.
-  - **Cómo se refleja el taller**: su tarifa entra al costo real recién cuando se reciben las prendas, y reemplaza a la mano de obra propia de esas prendas. Los descuentos de la liquidación al taller no cambian el costo de la orden.
+  - **Real** (al cerrar): materiales consumidos + corte de **todas** las prendas ingresadas (también las de descarte, porque se cortaron igual) + mano de obra propia (minutos de la ficha) de todas las prendas + precio del taller × prendas aprobadas y de segunda **recibidas de talleres** + indirectos. Se reparte sobre las unidades buenas (aprobadas + segunda): las falladas cargan el costo.
+  - **Cómo se refleja el taller**: el precio por prenda del envío entra al costo real cuando se reciben las prendas y **reemplaza la línea de confección de taller de la ficha** (los insumos marcados «Es la confección de un taller externo» no se consumen en esas prendas), así no se cuenta dos veces. Si la orden no pasa por un envío a taller, esa línea de la ficha se consume como cualquier servicio. Los descuentos de la liquidación al taller no cambian el costo de la orden.
 
 ### Cómo cargar la tarifa de un taller
 1. Pestaña «Tarifas de talleres».
 2. Elegí «Taller», «Modelo», «Precio por prenda ($)» y «Vigente desde». «Agregar tarifa».
 3. Una tarifa nueva no pisa la anterior: queda el historial y cada recepción usa la tarifa vigente a la fecha en que se recibe.
 - Error «El tercero elegido no es un taller.»
-- Sin tarifa vigente para ese taller y modelo **no se pueden recibir prendas** de ese taller (ver Ingresos).
+- Lo habitual es no cargarla acá: el precio por prenda se carga en el envío al taller y queda guardado como tarifa vigente (se precarga en el próximo envío y en la liquidación). Solo envíos viejos sin precio usan la tarifa vigente al recibir.
 
 ### Etapas
 Campos «Código», «Nombre», «Orden», casilla «La hace un taller» y «Guardar etapa». Si guardás con un código que ya existe, se actualizan nombre, orden y la marca de taller. Las etapas marcadas como de taller muestran «Taller externo». No hay opción para borrar etapas desde la pantalla.
@@ -301,16 +301,24 @@ Con permiso `production.report` y la orden activa, cada etapa abierta tiene un b
 - Si no hay tarjetas: «No hay tareas pendientes. Cuando se libere una orden, sus etapas internas aparecen acá.»
 - Errores: «La etapa ya está cerrada.», «Informá alguna cantidad.», «La etapa no forma parte del recorrido de esta orden.», «Las cantidades no pueden ser negativas.»
 
-### Cómo enviar a un taller (con materiales y avíos)
-1. Pestaña «Talleres» → «Nuevo envío a taller» (permiso `production.workshop`, orden activa).
-2. Elegí «Taller» y «Fecha esperada de entrega».
-3. «Prendas a confeccionar (precargado: lo pendiente de enviar)»: grilla talle × acabado.
-4. «Materiales que viajan con el envío (pasan al depósito del taller)»: una fila por material de la orden (telas, avíos, etiquetas, etc.), precargada con lo pendiente de entregar, mostrando lo reservado. Poné en 0 lo que no viaja.
-5. «Confirmar envío». Aviso «Envío al taller registrado (remito generado).» con número `ET-…`.
-- Los materiales se **transfieren** del depósito de materiales al depósito del taller (no se consumen todavía): quedan en la columna «En taller». Se consumen recién al recibir las prendas.
+### Cómo mandar prendas a un taller (el corte, con precio por prenda)
+Lo habitual: el corte se hace en planta y al taller se le manda **solo el corte** para que devuelva la prenda terminada.
+1. Pestaña «Talleres» → «Mandar prendas a un taller» (permiso `production.workshop`, orden activa). Desde la guía de la orden: «¿La confecciona un taller? Mandale las prendas». Si no hay talleres cargados aparece «Dar de alta un taller» (Terceros con rol Taller).
+2. «Taller», «Precio por prenda ($)» (se precarga con el último precio de ese taller para el modelo) y «Fecha en que vuelve (opcional)».
+3. «Prendas que le mandás para confeccionar»: grilla talle × acabado precargada con lo que falta mandar.
+4. Opcional: tildá «También le mando insumos (avíos, etiquetas…) además del corte» para cargar insumos que viajan: se **transfieren** al depósito del taller y se descuentan de ahí al recibir las prendas.
+5. «Mandar N prendas al taller». Aviso «Envío al taller registrado (remito generado).» con número `ET-…`. El precio queda guardado como tarifa vigente del taller para el modelo.
+- La tela del corte **no** viaja como insumo: se descuenta del depósito de materiales según la ficha cuando el taller devuelve las prendas (aunque no haya stock: queda negativo y se costea con el último costo).
 - Las etapas marcadas «La hace un taller» que no tenían taller quedan asignadas a este taller y en curso.
-- Errores: «Se envían más prendas que las pendientes de enviar (N).», «Hay prendas que no son de esta orden.», «El taller no tiene depósito asociado. Revisá que esté dado de alta como taller.», o stock insuficiente del material en el depósito de materiales.
-- Cada envío se lista con «Prendas: X recibidas de Y enviadas · N pendientes» (o «N faltantes al cierre» si se cerró) y los materiales enviados.
+- Errores: «Se envían más prendas que las pendientes de enviar (N).», «Hay prendas que no son de esta orden.»; si viajan insumos: «El taller no tiene depósito asociado. Revisá que esté dado de alta como taller.»
+- Cada envío se lista con el precio por prenda y «Prendas: X recibidas de Y enviadas · N en el taller» (o «N faltantes al cierre» si se cerró). La guía de la orden muestra «En el taller: <taller> tiene N prendas por devolver».
+
+### Cómo recibir las prendas del taller
+1. Pestaña «Talleres» → en el envío, «Recibir prendas» (permiso `production.qc`). Desde la guía: «Recibir prendas del taller».
+2. Tabla por talle: «En el taller», «OK (a stock)», «Segunda» (si la orden tiene depósito de segunda), «Descarte» y «Motivo». Viene precargado con todo lo que está en el taller como OK; si vino alguna fallada pasala a «Descarte»; si todavía no devolvió todo, bajá las OK y el resto queda en el taller. Abajo se ve lo que hay que pagarle al taller.
+3. «Confirmar recepción». Aviso «Recepción registrada: las prendas OK ya están en stock.»
+- Las OK entran al depósito de producto terminado; la tela y los avíos se descuentan según la ficha (menos la línea de confección de taller, que la reemplaza el precio del envío); queda pendiente de liquidar al taller.
+- Al cerrar la orden, el último paso de la guía no vuelve a pedir lo que está en el taller: avisa «Hay N prendas todavía en el taller: recibilas antes de cerrar». Si se cierra igual, quedan como faltantes del taller.
 
 ### Devolución o faltante de materiales del taller
 Si quedan materiales de la orden en poder de talleres aparece «Materiales de esta orden en poder de talleres»:

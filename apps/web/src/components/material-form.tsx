@@ -29,7 +29,7 @@ export function MaterialForm({
     queryKey: ['parties', 'suppliers-select'],
     queryFn: () => api.get<{ rows: { id: string; legalName: string }[] }>('/parties?role=SUPPLIER&pageSize=200'),
   });
-  const form = useForm<MaterialFormValues>({ resolver: zodResolver(MaterialUpsertSchema), defaultValues: { trackLots: false, ...defaultValues } });
+  const form = useForm<MaterialFormValues>({ resolver: zodResolver(MaterialUpsertSchema), defaultValues: { trackLots: false, isWorkshopLabor: false, ...defaultValues } });
   const err = form.formState.errors as Record<string, { message?: string }>;
   const serverErr = (p: string) => serverErrors?.find((e) => e.path === p)?.message;
   const nullable = { setValueAs: (v: string) => (v === '' ? null : v) };
@@ -82,6 +82,13 @@ export function MaterialForm({
         </Field>
         <label data-tour="material-lote" className="flex items-center gap-2 self-end pb-2 text-sm">
           <input type="checkbox" {...form.register('trackLots')} /> Controlar por lote / partida (recomendado en telas)
+        </label>
+        <label data-tour="material-taller" className="flex items-start gap-2 text-sm sm:col-span-2">
+          <input type="checkbox" className="mt-1" {...form.register('isWorkshopLabor')} />
+          <span>
+            Es la confección de un taller externo
+            <span className="block text-xs text-muted">En las fichas representa lo que cobra el taller. Cuando la orden se manda a un taller, se reemplaza por el precio del envío (no se cuenta dos veces).</span>
+          </span>
         </label>
       </Card>
       {isFabric && (

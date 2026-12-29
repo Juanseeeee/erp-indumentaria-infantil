@@ -513,6 +513,46 @@ describe('Producción en planta sin entregar materiales y compra que llega despu
   });
 });
 
+describe('Taller simple: se manda el corte con precio por prenda y se reciben las prendas', () => {
+  it('el precio del envío reemplaza la línea de confección de taller de la ficha; la tela sale de planta', async () => {
+    const tela = await createMaterial(admin, t, 'TELA-TALLER');
+    await owner.material.update({ where: { itemId: tela }, data: { lastCost: '1000' } });
+    const confeccion = (
+      await admin.post('/materials', { sku: 'MO-TALLER', name: 'Confección taller', baseUomId: t.uomUn, isWorkshopLabor: true }).expect(201)
+    ).body.itemId as string;
+    await owner.item.update({ where: { id: confeccion }, data: { allowNegative: true } });
+    await owner.material.update({ where: { itemId: confeccion }, data: { lastCost: '1500' } });
+    const product = (
+      await admin.post('/catalog/products', { code: 'REM-T', name: 'Remera taller', sizeScaleId: t.sizeScaleId, colorIds: [BLANCO()], status: 'ACTIVE' }).expect(201)
+    ).body.id as string;
+    const v = ((await admin.get(`/catalog/products/${product}/matrix`).expect(200)).body.cells as { itemId: string; sizeId: string }[]).find((c) => c.sizeId === t.sizeIds[0])!.itemId;
+    await admin
+      .put(`/production/tech-sheets/${product}/draft`, { stageIds: [ids.stages.CORTE!], materials: [{ materialItemId: tela, qtyPerUnit: '0.5' }, { materialItemId: confeccion, qtyPerUnit: '1' }] })
+      .expect(200);
+    await admin.post(`/production/tech-sheets/${product}/activate`).expect(201);
+    const op = (await admin.post('/production/orders', { productId: product, materialsWarehouseId: t.whA, outputWarehouseId: t.whB, lines: [{ variantItemId: v, qty: '10' }] }).expect(201)).body.id as string;
+    await admin.post(`/production/orders/${op}/release`).expect(201);
+
+    // Envío: solo prendas (el corte) y el precio por prenda; sin insumos.
+    const d = (await admin.post(`/production/orders/${op}/dispatch`, { workshopId: ids.workshop, unitPrice: '1800', garments: [{ variantItemId: v, qty: '10' }] }).expect(201)).body;
+    expect(d.unitPrice).toBe('1800');
+    const rate = await owner.workshopRate.findFirst({ where: { workshopId: ids.workshop, productId: product }, orderBy: { validFrom: 'desc' } });
+    expect(rate?.price.toString()).toBe('1800');
+
+    // Recepción: 9 OK y 1 descarte. La tela se consume del depósito de materiales; la línea de confección no.
+    const out = await admin.post(`/production/orders/${op}/output`, { dispatchId: d.id, lines: [{ variantItemId: v, approvedQty: '9', scrapQty: '1' }] }).expect(201);
+    expect(out.body.warnings.join(' ')).toContain('TELA-TALLER');
+    expect((await stockOf(tela, t.whA)).onHand).toBe('-5');
+    expect((await stockOf(confeccion, t.whA)).onHand).toBe('0');
+    expect((await stockOf(v, t.whB)).onHand).toBe('9');
+
+    // Todo ya ingresado: el cierre acepta una lista de prendas vacía.
+    const closed = (await admin.post(`/production/orders/${op}/close`, { lines: [] }).expect(201)).body.cost;
+    expect(closed.materials).toBe('5000'); // 10 × 0,5 m × 1000
+    expect(closed.workshop).toBe('16200'); // 9 prendas OK × 1800 (el descarte no se paga)
+  });
+});
+
 describe('Compras: comprobantes y filtros', () => {
   it('sugiere punto de venta y próximo número; los puntos de venta se configuran', async () => {
     let d = (await admin.get(`/purchasing/invoices/defaults?supplierId=${ids.supplier}&docType=FA`).expect(200)).body;

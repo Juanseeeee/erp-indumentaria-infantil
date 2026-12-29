@@ -539,6 +539,8 @@ model Material {
   weightGsm         Decimal? @map("weight_gsm") @db.Decimal(8, 2)
   colorId           String?  @map("color_id") @db.Uuid
   lastCost          Decimal? @map("last_cost") @db.Decimal(18, 6)
+  /// Confección de un taller externo: al recibir de un taller se reemplaza por el precio del envío.
+  isWorkshopLabor   Boolean  @default(false) @map("is_workshop_labor")
   item              Item     @relation(fields: [itemId], references: [id])
 
   @@map("materials")
@@ -1271,6 +1273,8 @@ model WorkshopDispatch {
   status     DispatchStatus         @default(SENT)
   sentAt     DateTime               @default(now()) @map("sent_at") @db.Timestamptz
   expectedAt DateTime?              @map("expected_at") @db.Date
+  /// Precio por prenda acordado con el taller para este envío.
+  unitPrice  Decimal?               @map("unit_price") @db.Decimal(18, 2)
   notes      String?
   createdBy  String                 @map("created_by") @db.Uuid
   lines      WorkshopDispatchLine[]

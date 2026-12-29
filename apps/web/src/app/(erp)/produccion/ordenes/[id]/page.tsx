@@ -49,13 +49,15 @@ interface Detail {
   /** Consumo según ficha que falta registrar por las prendas ya ingresadas. */
   pendingConsumption: { materialItemId: string; sku?: string; qty: string }[];
   stages: { id: string; stageId: string; status: string; completedQty: string; defectQty: string; stage?: { name: string; isExternal: boolean }; workshop: { legalName: string } | null }[];
-  dispatches: { id: string; number: string; status: string; sentAt: string; expectedAt: string | null; workshopId: string; workshop?: { legalName: string }; lines: { id: string; kind: string; itemId: string; qty: string; receivedQty: string }[] }[];
+  dispatches: { id: string; number: string; status: string; sentAt: string; expectedAt: string | null; unitPrice: string | null; workshopId: string; workshop?: { legalName: string }; lines: { id: string; kind: string; itemId: string; qty: string; receivedQty: string }[] }[];
   outputs: { id: string; number: string; createdAt: string; workshopId: string | null; settlementId: string | null; lines: { variantItemId: string; approvedQty: string; secondQty: string; scrapQty: string; unitCost: string | null }[] }[];
   costs: { id: string; kind: string; materials: string; workshop: string; labor: string; cutting: string; overhead: string; total: string; goodUnits: string; unitCost: string; computedAt: string }[];
 }
 interface Config {
   defectReasons: { id: string; name: string }[];
   workshops: { id: string; legalName: string }[];
+  /** Tarifas por taller y modelo (la más reciente primero). */
+  rates: { workshopId: string; productId: string; price: string; validFrom: string }[];
 }
 
 const COST_KIND: Record<string, string> = { ESTIMATED: 'Estimado al liberar', ACTUAL: 'Real al cerrar', CANCELLED: 'Consumido (orden cancelada)' };
@@ -167,7 +169,7 @@ export default function ProductionOrderPage({ params }: { params: Promise<{ id: 
       {tab === 'prendas' && <GarmentsTab o={o} />}
       {tab === 'materiales' && <MaterialsTab o={o} active={active} onDone={refresh} />}
       {tab === 'etapas' && <StagesTab o={o} active={active} reasons={config.data?.defectReasons ?? []} onDone={refresh} />}
-      {tab === 'talleres' && <WorkshopsTab o={o} active={active} workshops={config.data?.workshops ?? []} onDone={refresh} />}
+      {tab === 'talleres' && <WorkshopsTab o={o} active={active} workshops={config.data?.workshops ?? []} rates={config.data?.rates ?? []} reasons={config.data?.defectReasons ?? []} onDone={refresh} />}
       {tab === 'ingresos' && <OutputsTab o={o} active={active} reasons={config.data?.defectReasons ?? []} onDone={refresh} />}
       {tab === 'costos' && <CostsTab o={o} />}
     </div>
@@ -202,7 +204,8 @@ function OrderGuide({
   const firstOpen = o.stages.findIndex((st) => st.status === 'PENDING' || st.status === 'IN_PROGRESS');
   const stagesDone = o.stages.length > 0 && firstOpen < 0;
   const active = ['RELEASED', 'IN_PROGRESS', 'COMPLETED'].includes(o.status);
-  const showFinish = active && (firstOpen < 0 || finishing);
+  // También cuando ya se ingresó todo (p. ej. lo devolvió un taller) aunque no se hayan informado las etapas.
+  const showFinish = active && (firstOpen < 0 || finishing || o.status === 'COMPLETED');
   const actual = o.costs.find((c) => c.kind === 'ACTUAL');
   const inStock = o.lines.reduce((a, l) => a + Number(l.goodQty), 0);
 
@@ -213,7 +216,7 @@ function OrderGuide({
     ...o.stages.map((st, i): Step => ({
       key: st.id,
       label: st.stage?.name ?? `Etapa ${i + 1}`,
-      state: st.status === 'DONE' || st.status === 'SKIPPED' ? 'done' : o.status !== 'DRAFT' && !finishing && i === firstOpen ? 'current' : 'todo',
+      state: st.status === 'DONE' || st.status === 'SKIPPED' ? 'done' : o.status !== 'DRAFT' && !showFinish && i === firstOpen ? 'current' : 'todo',
     })),
     { key: 'close', label: 'Ingreso a stock y cierre', state: o.status === 'CLOSED' ? 'done' : showFinish ? 'current' : 'todo' },
   ];
@@ -252,7 +255,21 @@ function OrderGuide({
         </div>
       )}
 
-      {active && current && !finishing && (
+      {active && (() => {
+        const open = o.dispatches.filter((d) => (d.status === 'SENT' || d.status === 'PARTIALLY_RECEIVED') && d.lines.some((l) => l.kind === 'GARMENT' && Number(l.qty) > Number(l.receivedQty)));
+        if (!open.length) return null;
+        return (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md bg-surface-2 px-3 py-2 text-sm">
+            <span>
+              En el taller:{' '}
+              {open.map((d) => `${d.workshop?.legalName ?? 'taller'} tiene ${d.lines.filter((l) => l.kind === 'GARMENT').reduce((a, l) => a + Number(l.qty) - Number(l.receivedQty), 0)} prendas por devolver`).join(' · ')}.
+            </span>
+            <Button size="sm" variant="secondary" onClick={() => goTab('talleres')}>Recibir prendas del taller</Button>
+          </div>
+        );
+      })()}
+
+      {active && current && !finishing && o.status !== 'COMPLETED' && (
         <div className="flex flex-col gap-2 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p>
@@ -272,6 +289,12 @@ function OrderGuide({
           </div>
           <p className="text-xs text-muted">
             Al terminarla cargás cuántas salieron OK y cuántas con falla; la etapa siguiente arranca con las OK.
+            {can('production.workshop') && (
+              <>
+                {' '}
+                <button type="button" className="underline" onClick={() => goTab('talleres')}>¿La confecciona un taller? Mandale las prendas</button>.
+              </>
+            )}
             {can('production.plan') && (
               <>
                 {' '}
@@ -322,6 +345,15 @@ function OrderGuide({
   );
 }
 
+/** Prendas que siguen en talleres (enviadas y no recibidas) por variante, de los envíos abiertos. */
+function atWorkshop(o: Detail): Record<string, number> {
+  const m: Record<string, number> = {};
+  for (const d of o.dispatches.filter((x) => x.status === 'SENT' || x.status === 'PARTIALLY_RECEIVED')) {
+    for (const l of d.lines.filter((x) => x.kind === 'GARMENT')) m[l.itemId] = (m[l.itemId] ?? 0) + Number(l.qty) - Number(l.receivedQty);
+  }
+  return m;
+}
+
 /** Reparte `n` unidades entre las variantes en proporción a lo pendiente (resto mayor). */
 function spread(pending: { vid: string; qty: number }[], n: number): Record<string, number> {
   const total = pending.reduce((a, p) => a + p.qty, 0);
@@ -359,8 +391,11 @@ function FinishPanel({
 }) {
   const key = useRef(crypto.randomUUID());
   const sku = (vid: string) => o.cells.find((c) => c.itemId === vid)?.sku ?? vid;
+  // Lo que está en un taller no se ingresa acá: se recibe desde el envío (o queda como faltante al cerrar).
+  const inWs = atWorkshop(o);
+  const inWsTotal = Object.values(inWs).reduce((a, v) => a + v, 0);
   const pending = o.lines
-    .map((l) => ({ vid: l.variantItemId, qty: Number(l.plannedQty) - Number(l.goodQty) - Number(l.secondQty) - Number(l.scrapQty) }))
+    .map((l) => ({ vid: l.variantItemId, qty: Number(l.plannedQty) - Number(l.goodQty) - Number(l.secondQty) - Number(l.scrapQty) - (inWs[l.variantItemId] ?? 0) }))
     .filter((p) => p.qty > 0);
   const totalPending = pending.reduce((a, p) => a + p.qty, 0);
   // Según las etapas: la última terminó con N OK (menos lo que ya se ingresó); el resto tuvo falla.
@@ -421,6 +456,11 @@ function FinishPanel({
           <>Ya se ingresaron todas las prendas a stock. Falta cerrar para calcular el costo real.</>
         )}
       </p>
+      {inWsTotal > 0 && (
+        <p className="rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
+          Hay {inWsTotal} prendas todavía en el taller: recibilas antes de cerrar («Recibir prendas del taller»). Si cerrás igual, quedan como faltantes del taller.
+        </p>
+      )}
       {totalPending > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -477,7 +517,7 @@ function FinishPanel({
             setReason={setReason}
             confirmLabel="Cerrar igual"
             loading={close.isPending}
-            onConfirm={() => close.mutate({ lines, acceptPendingConsumption: true, reason })}
+            onConfirm={() => close.mutate({ ...(lines.length ? { lines } : {}), acceptPendingConsumption: true, reason })}
             onCancel={() => setAskReason(null)}
           />
         </div>
@@ -488,7 +528,7 @@ function FinishPanel({
             data-tour="op-detalle-cerrar"
             disabled={over.length > 0 || (totalPending > 0 && !lines.length)}
             loading={close.isPending}
-            onClick={() => close.mutate({ lines })}
+            onClick={() => close.mutate(lines.length ? { lines } : {})}
           >
             {totalPending > 0 ? `Ingresar ${totals.approved} a stock y cerrar` : 'Cerrar y calcular costo'}
           </Button>
@@ -926,11 +966,28 @@ function StageReportModal({
   );
 }
 
-function WorkshopsTab({ o, active, workshops, onDone }: { o: Detail; active: boolean; workshops: { id: string; legalName: string }[]; onDone: () => void }) {
+function WorkshopsTab({
+  o,
+  active,
+  workshops,
+  rates,
+  reasons,
+  onDone,
+}: {
+  o: Detail;
+  active: boolean;
+  workshops: { id: string; legalName: string }[];
+  rates: Config['rates'];
+  reasons: { id: string; name: string }[];
+  onDone: () => void;
+}) {
   const can = useCan();
   const [creating, setCreating] = useState(false);
   const [workshopId, setWorkshopId] = useState('');
+  const [unitPrice, setUnitPrice] = useState('');
   const [expectedAt, setExpectedAt] = useState('');
+  const [withMaterials, setWithMaterials] = useState(false);
+  const [receiving, setReceiving] = useState<string | null>(null);
   const sentByVariant = useMemo(() => {
     const m: Record<string, number> = {};
     o.dispatches.forEach((d) => d.lines.filter((l) => l.kind === 'GARMENT').forEach((l) => (m[l.itemId] = (m[l.itemId] ?? 0) + Number(l.qty))));
@@ -946,31 +1003,54 @@ function WorkshopsTab({ o, active, workshops, onDone }: { o: Detail; active: boo
   const writeOff = useAction(`/production/orders/${o.id}/workshop-write-off`, () => { setWsAction(null); onDone(); }, 'Faltante registrado.');
   const inWorkshop = o.requirements.filter((r) => !isZero(r.atWorkshopQty));
   const workshopIds = [...new Set(o.dispatches.map((d) => d.workshopId))];
+  const lastRate = (wid: string) => rates.find((r) => r.workshopId === wid && r.productId === o.product.id)?.price ?? '';
 
   const startDispatch = () => {
     setCreating(true);
+    setWithMaterials(false);
     setGarments(Object.fromEntries(o.lines.map((l) => [l.variantItemId, String(Math.max(0, Number(l.plannedQty) - (sentByVariant[l.variantItemId] ?? 0)))])));
-    setMaterials(Object.fromEntries(o.requirements.map((r) => [r.materialItemId, String(Math.max(0, Math.round((Number(r.requiredQty) - Number(r.issuedQty)) * 10000) / 10000))])));
+    setMaterials({});
+    if (workshopId) setUnitPrice(lastRate(workshopId));
   };
   const cells = o.cells.filter((c) => o.lines.some((l) => l.variantItemId === c.itemId));
+  const totalToSend = Object.values(garments).reduce((a, v) => a + (Number(v) || 0), 0);
 
   return (
     <div className="flex flex-col gap-4">
+      <p className="text-sm text-muted">
+        Para órdenes que confecciona un taller: registrá cuántas prendas (cortadas) le mandás y a qué precio por prenda, y después cuántas te devuelve.
+        El precio del taller reemplaza en el costo la línea de confección de taller de la ficha; la tela y los avíos se descuentan de tu depósito.
+      </p>
       {o.dispatches.map((d) => {
         const g = d.lines.filter((l) => l.kind === 'GARMENT');
         const sent = g.reduce((a, l) => a + Number(l.qty), 0);
         const rec = g.reduce((a, l) => a + Number(l.receivedQty), 0);
+        const open = d.status === 'SENT' || d.status === 'PARTIALLY_RECEIVED';
         return (
           <Card key={d.id} className="p-4 text-sm" tour="op-talleres-envio">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-medium">{d.number} · {d.workshop?.legalName}</p>
-              <span className="text-muted">Enviado {fmtDateTime(d.sentAt)} · esperado {fmtDate(d.expectedAt)}</span>
+              <p className="font-medium">
+                {d.number} · {d.workshop?.legalName}
+                {d.unitPrice && <span className="font-normal text-muted"> · {fmtMoney(d.unitPrice)} por prenda</span>}
+              </p>
+              <span className="text-muted">Enviado {fmtDateTime(d.sentAt)}{d.expectedAt && ` · vuelve ${fmtDate(d.expectedAt)}`}</span>
             </div>
-            <p className="num mt-1">Prendas: {rec} recibidas de {sent} enviadas{sent - rec > 0 && d.status !== 'CLOSED' ? ` · ${sent - rec} pendientes` : ''}{d.status === 'CLOSED' && sent - rec > 0 ? ` · ${sent - rec} faltantes al cierre` : ''}</p>
+            <p className="num mt-1">
+              Prendas: <strong>{rec}</strong> recibidas de {sent} enviadas{sent - rec > 0 && open ? ` · ${sent - rec} en el taller` : ''}
+              {d.status === 'CLOSED' && sent - rec > 0 ? ` · ${sent - rec} faltantes al cierre` : ''}
+            </p>
             {d.lines.some((l) => l.kind === 'MATERIAL') && (
               <p className="mt-1 text-muted">
-                Materiales: {d.lines.filter((l) => l.kind === 'MATERIAL').map((l) => `${o.requirements.find((r) => r.materialItemId === l.itemId)?.item?.sku ?? ''} ${fmtQty(l.qty)}`).join(' · ')}
+                Insumos enviados: {d.lines.filter((l) => l.kind === 'MATERIAL').map((l) => `${o.requirements.find((r) => r.materialItemId === l.itemId)?.item?.sku ?? ''} ${fmtQty(l.qty)}`).join(' · ')}
               </p>
+            )}
+            {open && sent - rec > 0 && active && can('production.qc') && receiving !== d.id && (
+              <div className="mt-3">
+                <Button data-tour="op-talleres-recibir" size="sm" onClick={() => setReceiving(d.id)}>Recibir prendas</Button>
+              </div>
+            )}
+            {receiving === d.id && (
+              <ReceiveFromWorkshop o={o} dispatch={d} reasons={reasons} onCancel={() => setReceiving(null)} onDone={() => { setReceiving(null); onDone(); }} />
             )}
           </Card>
         );
@@ -978,7 +1058,7 @@ function WorkshopsTab({ o, active, workshops, onDone }: { o: Detail; active: boo
 
       {inWorkshop.length > 0 && (
         <Card className="p-4" tour="op-talleres-en-poder">
-          <p className="mb-2 text-sm font-medium">Materiales de esta orden en poder de talleres</p>
+          <p className="mb-2 text-sm font-medium">Insumos de esta orden en poder de talleres</p>
           <ul className="mb-3 text-sm">
             {inWorkshop.map((r) => <li key={r.id} className="num">{r.item?.name}: {fmtQty(r.atWorkshopQty)} {r.uom}</li>)}
           </ul>
@@ -1025,52 +1105,158 @@ function WorkshopsTab({ o, active, workshops, onDone }: { o: Detail; active: boo
       )}
 
       {active && can('production.workshop') && !creating && (
-        <div><Button data-tour="op-talleres-nuevo-envio" onClick={startDispatch}>Nuevo envío a taller</Button></div>
+        workshops.length ? (
+          <div><Button data-tour="op-talleres-nuevo-envio" onClick={startDispatch}>Mandar prendas a un taller</Button></div>
+        ) : (
+          <p className="text-sm">
+            Todavía no hay talleres cargados.{' '}
+            <Link className="text-accent underline" href="/terceros/nuevo?rol=WORKSHOP">Dar de alta un taller</Link> en Terceros (con el rol Taller) y volvé a esta orden.
+          </p>
+        )
       )}
       {creating && (
         <Card className="flex flex-col gap-4 p-4" tour="op-envio-form">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field tour="op-envio-taller" label="Taller" htmlFor="ws">
-              <Select id="ws" value={workshopId} onChange={(e) => setWorkshopId(e.target.value)}>
+              <Select id="ws" value={workshopId} onChange={(e) => { setWorkshopId(e.target.value); setUnitPrice(lastRate(e.target.value)); }}>
                 <option value="">Elegí…</option>
                 {workshops.map((w) => <option key={w.id} value={w.id}>{w.legalName}</option>)}
               </Select>
             </Field>
-            <Field tour="op-envio-fecha" label="Fecha esperada de entrega" htmlFor="exp"><Input id="exp" type="date" value={expectedAt} onChange={(e) => setExpectedAt(e.target.value)} /></Field>
+            <Field tour="op-envio-precio" label="Precio por prenda ($)" htmlFor="price" hint={workshopId && lastRate(workshopId) ? 'Precargado con el último precio de este taller para el modelo.' : 'Lo que cobra el taller por confeccionar cada prenda.'}>
+              <Input id="price" inputMode="decimal" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value.replace(',', '.').replace(/[^\d.]/g, ''))} />
+            </Field>
+            <Field tour="op-envio-fecha" label="Fecha en que vuelve (opcional)" htmlFor="exp"><Input id="exp" type="date" value={expectedAt} onChange={(e) => setExpectedAt(e.target.value)} /></Field>
           </div>
           <div data-tour="op-envio-prendas">
-            <p className="mb-2 text-sm font-medium">Prendas a confeccionar (precargado: lo pendiente de enviar)</p>
-            <VariantGrid sizes={o.sizes.filter((s) => cells.some((c) => c.sizeId === s.id))} colors={o.colors.filter((c) => cells.some((x) => x.colorId === c.id))} cells={cells} values={garments} onChange={(k, v) => setGarments((g) => ({ ...g, [k]: v }))} />
+            <p className="mb-2 text-sm font-medium">Prendas que le mandás para confeccionar (precargado: lo que falta mandar)</p>
+            <VariantGrid sizes={o.sizes.filter((sz) => cells.some((c) => c.sizeId === sz.id))} colors={o.colors.filter((c) => cells.some((x) => x.colorId === c.id))} cells={cells} values={garments} onChange={(k, v) => setGarments((g) => ({ ...g, [k]: v }))} />
           </div>
-          <div data-tour="op-envio-materiales">
-            <p className="mb-2 text-sm font-medium">Materiales que viajan con el envío (pasan al depósito del taller)</p>
-            {o.requirements.map((r) => (
-              <label key={r.id} className="flex items-center justify-between gap-3 border-b border-border py-1.5 text-sm last:border-0">
-                <span>{r.item?.name} <span className="text-muted">· reservado {fmtQty(r.reservedPending)} {r.uom}</span></span>
-                <Input className="num w-28 text-right" inputMode="decimal" value={materials[r.materialItemId] ?? ''} onChange={(e) => setMaterials((m) => ({ ...m, [r.materialItemId]: e.target.value.replace(',', '.') }))} />
-              </label>
-            ))}
-          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={withMaterials} onChange={(e) => setWithMaterials(e.target.checked)} /> También le mando insumos (avíos, etiquetas…) además del corte
+          </label>
+          {withMaterials && (
+            <div data-tour="op-envio-materiales">
+              <p className="mb-2 text-xs text-muted">Pasan al depósito del taller y se descuentan de ahí cuando devuelve las prendas.</p>
+              {o.requirements.map((r) => (
+                <label key={r.id} className="flex items-center justify-between gap-3 border-b border-border py-1.5 text-sm last:border-0">
+                  <span>{r.item?.name}</span>
+                  <Input className="num w-28 text-right" inputMode="decimal" value={materials[r.materialItemId] ?? ''} onChange={(e) => setMaterials((m) => ({ ...m, [r.materialItemId]: e.target.value.replace(',', '.') }))} />
+                </label>
+              ))}
+            </div>
+          )}
           <div className="flex gap-2">
             <Button
               data-tour="op-envio-confirmar"
-              disabled={!workshopId}
+              disabled={!workshopId || !unitPrice || !totalToSend}
               loading={dispatch.isPending}
               onClick={() =>
                 dispatch.mutate({
                   workshopId,
+                  unitPrice,
                   expectedAt: expectedAt || null,
                   garments: Object.entries(garments).filter(([, v]) => Number(v) > 0).map(([variantItemId, qty]) => ({ variantItemId, qty })),
-                  materials: Object.entries(materials).filter(([, v]) => Number(v) > 0).map(([materialItemId, qty]) => ({ materialItemId, qty })),
+                  materials: withMaterials ? Object.entries(materials).filter(([, v]) => Number(v) > 0).map(([materialItemId, qty]) => ({ materialItemId, qty })) : [],
                 })
               }
             >
-              Confirmar envío
+              Mandar {totalToSend} prendas al taller
             </Button>
             <Button variant="secondary" onClick={() => setCreating(false)}>Cancelar</Button>
           </div>
         </Card>
       )}
+    </div>
+  );
+}
+
+/** Recepción de un envío: cuántas prendas devolvió el taller por talle (OK / descarte). Las OK entran a stock. */
+function ReceiveFromWorkshop({
+  o,
+  dispatch,
+  reasons,
+  onCancel,
+  onDone,
+}: {
+  o: Detail;
+  dispatch: Detail['dispatches'][number];
+  reasons: { id: string; name: string }[];
+  onCancel: () => void;
+  onDone: () => void;
+}) {
+  const sku = (vid: string) => o.cells.find((c) => c.itemId === vid)?.sku ?? vid;
+  const pending = dispatch.lines
+    .filter((l) => l.kind === 'GARMENT')
+    .map((l) => ({ vid: l.itemId, qty: Number(l.qty) - Number(l.receivedQty) }))
+    .filter((p) => p.qty > 0);
+  const [rows, setRows] = useState<Record<string, { approved: string; second: string; scrap: string; reason: string }>>(() =>
+    Object.fromEntries(pending.map((p) => [p.vid, { approved: String(p.qty), second: '', scrap: '', reason: '' }])),
+  );
+  const receive = useAction(`/production/orders/${o.id}/output`, onDone, 'Recepción registrada: las prendas OK ya están en stock.');
+  const set = (vid: string, k: 'approved' | 'second' | 'scrap' | 'reason', v: string) =>
+    setRows((r) => {
+      const cur = r[vid]!;
+      if (k === 'reason') return { ...r, [vid]: { ...cur, reason: v } };
+      const val = v.replace(/\D/g, '');
+      const delta = k === 'approved' ? 0 : (Number(val) || 0) - (Number(cur[k]) || 0);
+      return { ...r, [vid]: { ...cur, [k]: val, ...(delta ? { approved: String(Math.max(0, (Number(cur.approved) || 0) - delta)) } : {}) } };
+    });
+  const kinds = ['approved', ...(o.secondsWarehouseId ? ['second'] : []), 'scrap'] as ('approved' | 'second' | 'scrap')[];
+  const total = (k: 'approved' | 'second' | 'scrap') => Object.values(rows).reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const over = pending.filter((p) => kinds.reduce((a, k) => a + (Number(rows[p.vid]?.[k]) || 0), 0) > p.qty);
+  const lines = Object.entries(rows)
+    .filter(([, r]) => Number(r.approved) + Number(r.second) + Number(r.scrap) > 0)
+    .map(([variantItemId, r]) => ({ variantItemId, approvedQty: r.approved || '0', secondQty: r.second || '0', scrapQty: r.scrap || '0', defectReasonId: r.reason || null }));
+  return (
+    <div className="mt-3 flex flex-col gap-2 rounded-md border border-border p-3" data-tour="op-talleres-recepcion">
+      <p className="text-xs text-muted">Precargado con lo que está en el taller. Si vino alguna fallada, pasala a «Descarte»; si todavía no devolvió todo, bajá las OK (el resto queda en el taller).</p>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-border text-xs text-muted uppercase">
+            <th className="px-2 py-1.5 text-left">Talle</th>
+            <th className="px-2 py-1.5 text-right">En el taller</th>
+            <th className="px-2 py-1.5 text-right">OK (a stock)</th>
+            {o.secondsWarehouseId && <th className="px-2 py-1.5 text-right">Segunda</th>}
+            <th className="px-2 py-1.5 text-right">Descarte</th>
+            {reasons.length > 0 && <th className="px-2 py-1.5 text-left">Motivo</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {pending.map((p) => (
+            <tr key={p.vid} className="border-b border-border last:border-0">
+              <td className="px-2 py-1">{sku(p.vid)}</td>
+              <td className="num px-2 py-1 text-right text-muted">{p.qty}</td>
+              {kinds.map((k) => (
+                <td key={k} className="px-2 py-1 text-right">
+                  <Input className="num ml-auto w-20 text-right" inputMode="numeric" aria-label={`${k} ${sku(p.vid)}`} value={rows[p.vid]?.[k] ?? ''} onChange={(e) => set(p.vid, k, e.target.value)} />
+                </td>
+              ))}
+              {reasons.length > 0 && (
+                <td className="px-2 py-1">
+                  {(Number(rows[p.vid]?.scrap) || 0) + (Number(rows[p.vid]?.second) || 0) > 0 && (
+                    <Select aria-label="Motivo" value={rows[p.vid]?.reason ?? ''} onChange={(e) => set(p.vid, 'reason', e.target.value)}>
+                      <option value="">—</option>
+                      {reasons.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                    </Select>
+                  )}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className={cn('num text-xs', over.length ? 'text-danger' : 'text-muted')}>
+        {total('approved')} OK{o.secondsWarehouseId ? ` · ${total('second')} segunda` : ''} · {total('scrap')} descarte
+        {dispatch.unitPrice && ` · a pagar al taller ${fmtMoney(String((total('approved') + total('second')) * Number(dispatch.unitPrice)))}`}
+        {over.length > 0 && ` · En ${over.map((p) => sku(p.vid)).join(', ')} hay más que las que están en el taller.`}
+      </p>
+      <div className="flex gap-2">
+        <Button data-tour="op-talleres-recepcion-confirmar" size="sm" disabled={!lines.length || over.length > 0} loading={receive.isPending} onClick={() => receive.mutate({ dispatchId: dispatch.id, lines })}>
+          Confirmar recepción
+        </Button>
+        <Button size="sm" variant="secondary" onClick={onCancel}>Cancelar</Button>
+      </div>
     </div>
   );
 }
@@ -1252,9 +1438,10 @@ function CostsTab({ o }: { o: Detail }) {
         </tbody>
       </table>
       <p className="p-3 text-xs text-muted">
-        El estimado usa la ficha al liberar: materiales a costo promedio + corte + mano de obra propia (como si se cosiera en planta) + indirectos. El real suma lo
-        efectivamente consumido, el corte de todas las prendas ingresadas, la mano de obra propia de lo cosido en planta, la tarifa del taller por prenda aprobada o
-        de segunda de lo cosido afuera y los indirectos, y lo reparte sobre las unidades buenas (las falladas cargan el costo). No es un resultado contable.
+        El estimado usa la ficha al liberar: insumos y servicios a costo promedio (o último costo) + corte + mano de obra propia (minutos de la ficha) + indirectos.
+        El real suma lo efectivamente consumido, el corte y la mano de obra propia de todas las prendas ingresadas, el precio del taller por prenda aprobada o de
+        segunda que devolvió (en lugar de la línea de confección de taller de la ficha) y los indirectos, y lo reparte sobre las unidades buenas (las falladas
+        cargan el costo). No es un resultado contable.
       </p>
     </Card>
   );

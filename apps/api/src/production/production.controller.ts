@@ -45,7 +45,7 @@ const CloseSchema = z
     acceptPendingConsumption: z.boolean().default(false),
     reason: z.string().trim().max(500).optional().nullable(),
     /** Prendas terminadas a ingresar a stock en el mismo paso del cierre. */
-    lines: ProductionOutputCreateSchema.shape.lines.optional(),
+    lines: ProductionOutputCreateSchema.shape.lines.element.array().optional(),
   })
   .default({});
 

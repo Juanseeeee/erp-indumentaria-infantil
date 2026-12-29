@@ -91,6 +91,20 @@ export class ProductionService {
     return r;
   }
 
+  /** Servicios (talleres, bordado, «varios»): no llevan stock, así que nunca son faltantes ni se compran. */
+  private async serviceIds(tx: Tx, itemIds: string[]): Promise<Set<string>> {
+    if (!itemIds.length) return new Set();
+    const rows = await tx.item.findMany({ where: { id: { in: itemIds }, allowNegative: true }, select: { id: true } });
+    return new Set(rows.map((r) => r.id));
+  }
+
+  /** Insumos que representan la confección de un taller externo (se reemplazan por el precio del envío). */
+  private async workshopLaborIds(tx: Tx, itemIds: string[]): Promise<Set<string>> {
+    if (!itemIds.length) return new Set();
+    const rows = await tx.material.findMany({ where: { itemId: { in: itemIds }, isWorkshopLabor: true }, select: { itemId: true } });
+    return new Set(rows.map((r) => r.itemId));
+  }
+
   /** Materiales que se cuentan por unidad (broches, etiquetas): sus requerimientos se redondean hacia arriba. */
   private async unitItemIds(tx: Tx, itemIds: string[]): Promise<Set<string>> {
     const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -123,13 +137,25 @@ export class ProductionService {
    */
   private async consumptionGap(tx: Tx, o: Order) {
     if (!o.techSheetVersionId) return [];
-    const lines = await tx.productionOrderLine.findMany({ where: { orderId: o.id } });
-    const produced = lines
-      .map((l) => ({ variantItemId: l.variantItemId, qty: dec(l.goodQty.toString()).plus(l.secondQty.toString()).plus(l.scrapQty.toString()) }))
-      .filter((l) => l.qty.gt(0));
-    if (!produced.length) return [];
-    const colors = await tx.color.findMany({ select: { id: true, name: true } });
-    const theo = explodeBom(await this.bom(tx, o.techSheetVersionId), await this.garments(tx, produced), Object.fromEntries(colors.map((c) => [c.id, c.name])));
+    // Lo que vino de un taller no consume la línea de confección de taller de la ficha (se pagó el precio del envío).
+    const outLines = await tx.productionOutputLine.findMany({ where: { output: { orderId: o.id } }, include: { output: { select: { workshopId: true } } } });
+    const byVariant = (fromWorkshop: boolean) => {
+      const m = new Map<string, Dec>();
+      for (const l of outLines.filter((x) => !!x.output.workshopId === fromWorkshop)) {
+        m.set(l.variantItemId, (m.get(l.variantItemId) ?? dec(0)).plus(l.approvedQty.toString()).plus(l.secondQty.toString()).plus(l.scrapQty.toString()));
+      }
+      return [...m].filter(([, q]) => q.gt(0)).map(([variantItemId, qty]) => ({ variantItemId, qty }));
+    };
+    const plant = byVariant(false);
+    const fromWs = byVariant(true);
+    if (!plant.length && !fromWs.length) return [];
+    const colors = Object.fromEntries((await tx.color.findMany({ select: { id: true, name: true } })).map((c) => [c.id, c.name]));
+    const bom = await this.bom(tx, o.techSheetVersionId);
+    const wsLabor = await this.workshopLaborIds(tx, bom.map((b) => b.materialItemId).filter((x): x is string => !!x));
+    const theo = plant.length ? explodeBom(bom, await this.garments(tx, plant), colors) : new Map<string, Dec>();
+    if (fromWs.length) {
+      for (const [k, q] of explodeBom(bom.filter((b) => !b.materialItemId || !wsLabor.has(b.materialItemId)), await this.garments(tx, fromWs), colors)) theo.set(k, (theo.get(k) ?? dec(0)).plus(q));
+    }
     const units = await this.unitItemIds(tx, [...theo.keys()]);
     const reqs = await tx.productionRequirement.findMany({ where: { orderId: o.id } });
     const gaps: { materialItemId: string; qty: Dec }[] = [];
@@ -252,6 +278,7 @@ export class ProductionService {
         await this.stock.prelock(tx, ctx.companyId, [...req.keys()].map((itemId) => ({ itemId, warehouseId: o.materialsWarehouseId })));
 
         const shortages: { materialItemId: string; required: string; reserved: string; shortage: string }[] = [];
+        const services = await this.serviceIds(tx, [...req.keys()]);
         for (const [materialItemId, required] of req) {
           const available = await this.stock.available(tx, materialItemId, o.materialsWarehouseId);
           const toReserve = available.gt(0) ? (available.lt(required) ? available : required) : dec(0);
@@ -261,7 +288,7 @@ export class ProductionService {
           await tx.productionRequirement.create({
             data: { companyId: ctx.companyId, orderId: o.id, materialItemId, requiredQty: required.toString(), reservationId: reservation?.id ?? null },
           });
-          if (toReserve.lt(required)) {
+          if (toReserve.lt(required) && !services.has(materialItemId)) {
             shortages.push({ materialItemId, required: required.toString(), reserved: toReserve.toString(), shortage: required.minus(toReserve).toString() });
           }
         }
@@ -328,9 +355,10 @@ export class ProductionService {
         const o = await this.lock(tx, id);
         this.assertActive(o);
         const lines: { itemId: string; qty: string }[] = [];
+        const services = await this.serviceIds(tx, o.requirements.map((r) => r.materialItemId));
         for (const r of o.requirements) {
           const pendingNeed = dec(r.requiredQty.toString()).minus(r.issuedQty.toString());
-          if (pendingNeed.lte(0)) continue;
+          if (pendingNeed.lte(0) || services.has(r.materialItemId)) continue;
           const reserved = await this.stock.reservationPending(tx, r.reservationId);
           const free = await this.stock.available(tx, r.materialItemId, o.materialsWarehouseId);
           const short = pendingNeed.minus(reserved).minus(free.gt(0) ? free : dec(0));
@@ -454,7 +482,8 @@ export class ProductionService {
       async (tx) => {
         const o = await this.lock(tx, id);
         this.assertActive(o);
-        const wsWh = await this.workshopWarehouse(tx, input.workshopId);
+        // Lo habitual es mandar solo el corte: el depósito del taller solo hace falta si viajan insumos.
+        const wsWh = input.materials.length ? await this.workshopWarehouse(tx, input.workshopId) : null;
         const prev = await tx.workshopDispatchLine.findMany({ where: { kind: 'GARMENT', dispatch: { orderId: id } } });
         for (const g of input.garments) {
           const line = o.lines.find((l) => l.variantItemId === g.variantItemId);
@@ -467,6 +496,7 @@ export class ProductionService {
         const d = await tx.workshopDispatch.create({
           data: {
             companyId: ctx.companyId, number, orderId: id, workshopId: input.workshopId, expectedAt: input.expectedAt, notes: input.notes, createdBy: ctx.userId,
+            unitPrice: input.unitPrice ?? null,
             lines: {
               create: [
                 ...input.garments.map((g) => ({ companyId: ctx.companyId, kind: 'GARMENT', itemId: g.variantItemId, qty: g.qty })),
@@ -479,10 +509,22 @@ export class ProductionService {
           const r = await this.requirement(tx, ctx, o, m.materialItemId);
           const lotId = m.lotCode ? (await tx.lot.findUnique({ where: { companyId_itemId_code: { companyId: ctx.companyId, itemId: m.materialItemId, code: m.lotCode } } }))?.id : null;
           await this.stock.transfer(tx, ctx, {
-            itemId: m.materialItemId, fromWarehouseId: o.materialsWarehouseId, toWarehouseId: wsWh.id, qty: m.qty, lotId,
+            itemId: m.materialItemId, fromWarehouseId: o.materialsWarehouseId, toWarehouseId: wsWh!.id, qty: m.qty, lotId,
             reservationId: r.reservationId, sourceDocType: SRC, sourceDocId: o.id, sourceLineId: r.id, reason: `Envío ${number}`,
           });
           await tx.productionRequirement.update({ where: { id: r.id }, data: { issuedQty: { increment: m.qty }, atWorkshopQty: { increment: m.qty } } });
+        }
+        // El precio queda como tarifa vigente del taller para el modelo (se precarga en el próximo envío y en la liquidación).
+        if (input.unitPrice != null) {
+          const current = await currentWorkshopRate(tx, input.workshopId, o.productId);
+          if (!current || !dec(current.price.toString()).eq(input.unitPrice)) {
+            const today = new Date(new Date().toISOString().slice(0, 10));
+            await tx.workshopRate.upsert({
+              where: { workshopId_productId_validFrom: { workshopId: input.workshopId, productId: o.productId, validFrom: today } },
+              create: { companyId: ctx.companyId, workshopId: input.workshopId, productId: o.productId, price: input.unitPrice, validFrom: today, createdBy: ctx.userId },
+              update: { price: input.unitPrice },
+            });
+          }
         }
         // Las etapas externas sin taller asignado quedan a cargo de este taller.
         const external = await tx.productionStage.findMany({ where: { isExternal: true }, select: { id: true } });
@@ -601,12 +643,16 @@ export class ProductionService {
     if (input.dispatchId && (!dispatch || dispatch.orderId !== o.id)) throw new DomainError(ErrorCodes.VALIDACION, 'El envío no corresponde a esta orden.');
     if (dispatch && dispatch.status === 'CLOSED') throw new DomainError(ErrorCodes.TRANSICION_INVALIDA, 'El envío ya está cerrado.');
     const workshopId = dispatch?.workshopId ?? null;
-    const rate = workshopId ? await currentWorkshopRate(tx, workshopId, o.productId) : null;
-    if (workshopId && !rate) {
-      throw new DomainError(ErrorCodes.VALIDACION, 'No hay tarifa cargada para este taller y modelo. Cargala en Configuración de producción.');
+    // Precio por prenda: el del envío; si el envío no lo tiene, la tarifa vigente del taller para el modelo.
+    const price = dispatch?.unitPrice?.toString() ?? (workshopId ? (await currentWorkshopRate(tx, workshopId, o.productId))?.price.toString() ?? null : null);
+    if (workshopId && price === null) {
+      throw new DomainError(ErrorCodes.VALIDACION, 'Falta el precio por prenda del taller: cargalo en el envío.');
     }
-    const bom = await this.bom(tx, o.techSheetVersionId);
-    const wsWh = workshopId ? await this.workshopWarehouse(tx, workshopId) : null;
+    const fullBom = await this.bom(tx, o.techSheetVersionId);
+    // Prendas de taller: la línea de confección de taller de la ficha se reemplaza por el precio del envío.
+    const wsLabor = workshopId ? await this.workshopLaborIds(tx, fullBom.map((b) => b.materialItemId).filter((x): x is string => !!x)) : new Set<string>();
+    const bom = fullBom.filter((b) => !b.materialItemId || !wsLabor.has(b.materialItemId));
+    const wsWh = workshopId ? await tx.warehouse.findUnique({ where: { partyId: workshopId } }) : null;
     const outputs = await tx.productionOutputLine.findMany({ where: { output: { orderId: o.id } } });
     const number = `IP-${await this.numbering.next(tx, ctx.companyId, 'PRODUCTION_OUTPUT', '', 6)}`;
     const out = await tx.productionOutput.create({
@@ -614,9 +660,10 @@ export class ProductionService {
     });
 
     const costMap = await this.materialCostMap(tx, [...new Set(bom.flatMap((b) => [b.materialItemId, ...Object.values(b.colorMap)]).filter((x): x is string => !!x))], o.materialsWarehouseId);
-    // Corte siempre; mano de obra propia solo si se confeccionó en planta (si vino de un taller, va su tarifa).
+    // Corte y mano de obra propia (minutos de la ficha: planchado, terminación, empaque) siempre; la confección
+    // del taller va por su precio.
     const extras = await this.unitExtras(tx, ctx.companyId, o.techSheetVersionId);
-    const unitExtra = { cutting: extras.cutting, labor: workshopId ? 0 : extras.labor };
+    const unitExtra = { cutting: extras.cutting, labor: extras.labor };
     const warnings: string[] = [];
     const touched = input.lines.flatMap((l) => [
       { itemId: l.variantItemId, warehouseId: o.outputWarehouseId },
@@ -641,9 +688,10 @@ export class ProductionService {
         await tx.workshopDispatchLine.update({ where: { id: dl!.id }, data: { receivedQty: { increment: units.toString() } } });
       }
       const [g] = await this.garments(tx, [{ variantItemId: l.variantItemId, qty: units.toString() }]);
-      const est = estimateUnitCost(bom, g!, costMap, rate?.price.toString() ?? '0', unitExtra);
+      const est = estimateUnitCost(bom, g!, costMap, price ?? '0', unitExtra);
 
-      // Backflush del taller: consume la ficha teórica por las prendas recibidas.
+      // Si se mandaron insumos al taller, se consume de su depósito lo que indica la ficha; lo que no se
+      // mandó (el corte sale de planta) se consume del depósito de materiales más abajo.
       if (wsWh) {
         const theo = theoreticalConsumption(bom, g!);
         const unitIds = await this.unitItemIds(tx, [...theo.keys()]);
@@ -652,10 +700,6 @@ export class ProductionService {
           const r = await this.requirement(tx, ctx, o, materialItemId);
           const atWs = dec(r.atWorkshopQty.toString());
           const take = qty.gt(atWs) ? atWs : qty;
-          if (qty.gt(atWs)) {
-            const item = await tx.item.findUnique({ where: { id: materialItemId }, select: { sku: true } });
-            warnings.push(`${item?.sku}: la ficha indica ${qty.toString()} y el taller tenía ${atWs.toString()} de esta orden.`);
-          }
           if (take.gt(0)) {
             await this.stock.moveOutFifo(tx, ctx, {
               itemId: materialItemId, warehouseId: wsWh.id, type: 'PROD_ISSUE', qty: take.toString(),
@@ -670,7 +714,7 @@ export class ProductionService {
       const outLine = await tx.productionOutputLine.create({
         data: {
           companyId: ctx.companyId, outputId: out.id, variantItemId: l.variantItemId, approvedQty: l.approvedQty, secondQty: l.secondQty,
-          scrapQty: l.scrapQty, defectReasonId: l.defectReasonId ?? null, unitCost: est.total.toString(), workshopRate: rate?.price ?? null,
+          scrapQty: l.scrapQty, defectReasonId: l.defectReasonId ?? null, unitCost: est.total.toString(), workshopRate: price,
         },
       });
       if (dec(l.approvedQty).gt(0)) {
@@ -695,10 +739,10 @@ export class ProductionService {
       const done = lines.every((x) => dec(x.receivedQty.toString()).gte(x.qty.toString()));
       await tx.workshopDispatch.update({ where: { id: dispatch.id }, data: { status: done ? 'RECEIVED' : 'PARTIALLY_RECEIVED' } });
     }
-    // Producción propia: lo que la planta no retiró explícitamente se consume según la ficha, haya o no
-    // stock (el costo no puede depender de que el stock esté al día). Lo que faltaba se avisa.
+    // Lo que no se retiró explícitamente (ni se mandó al taller) se consume según la ficha desde el depósito
+    // de materiales, haya o no stock (el costo no puede depender de que el stock esté al día). Lo que faltaba se avisa.
     const pendingConsumption: { materialItemId: string; sku?: string; qty: string }[] = [];
-    if (!dispatch) {
+    {
       const res = await this.consumeGap(tx, ctx, o, `Consumo según ficha ${number}`);
       for (const m of res.short) {
         warnings.push(`${m.sku}: se consumieron ${m.qty} más de lo que había en stock; el saldo quedó negativo y se costeó con el último costo. Revisá el stock de ese insumo.`);
@@ -740,8 +784,8 @@ export class ProductionService {
     // Corte de todo lo ingresado (también lo descartado: se cortó igual); mano de obra propia de lo confeccionado en planta.
     const extras = o.techSheetVersionId ? await this.unitExtras(tx, ctx.companyId, o.techSheetVersionId) : { labor: dec(0), cutting: dec(0) };
     const allUnits = sum(outLines.map((l) => dec(l.approvedQty.toString()).plus(l.secondQty.toString()).plus(l.scrapQty.toString())));
-    const plantUnits = sum(outLines.filter((l) => !l.output.workshopId).map((l) => dec(l.approvedQty.toString()).plus(l.secondQty.toString()).plus(l.scrapQty.toString())));
-    const labor = roundMoney(extras.labor.times(plantUnits));
+    // Mano de obra propia (minutos de la ficha) en todas las prendas: la confección de taller va aparte por su precio.
+    const labor = roundMoney(extras.labor.times(allUnits));
     const cutting = roundMoney(extras.cutting.times(allUnits));
     const units = sum(outLines.map((l) => dec(l.approvedQty.toString()).plus(l.secondQty.toString())));
     const overheadSetting = await tx.setting.findUnique({ where: { companyId_key: { companyId: ctx.companyId, key: 'production.overheadPerUnit' } } });
@@ -879,7 +923,7 @@ export class ProductionService {
     const [product, variants, items, stages, dispatches, outputs, snapshots, sheetVersion] = await Promise.all([
       tx.product.findUniqueOrThrow({ where: { id: o.productId } }),
       tx.productVariant.findMany({ where: { productId: o.productId }, include: { item: { select: { sku: true, isActive: true } } } }),
-      tx.item.findMany({ where: { id: { in: o.requirements.map((r) => r.materialItemId) } }, select: { id: true, sku: true, name: true, baseUomId: true } }),
+      tx.item.findMany({ where: { id: { in: o.requirements.map((r) => r.materialItemId) } }, select: { id: true, sku: true, name: true, baseUomId: true, allowNegative: true } }),
       tx.productionStage.findMany(),
       tx.workshopDispatch.findMany({ where: { orderId: id }, include: { lines: true }, orderBy: { sentAt: 'asc' } }),
       tx.productionOutput.findMany({ where: { orderId: id }, include: { lines: true }, orderBy: { createdAt: 'asc' } }),
@@ -897,8 +941,9 @@ export class ProductionService {
       const reserved = await this.stock.reservationPending(tx, r.reservationId);
       const available = await this.stock.available(tx, r.materialItemId, o.materialsWarehouseId);
       const pendingNeed = dec(r.requiredQty.toString()).minus(r.issuedQty.toString());
-      const shortage = pendingNeed.minus(reserved).minus(available.gt(0) ? available : dec(0));
       const it = items.find((i) => i.id === r.materialItemId);
+      // Solo hay faltante mientras falte producir (no en servicios, ni con todo ingresado o la orden cerrada).
+      const shortage = it?.allowNegative || !['RELEASED', 'IN_PROGRESS'].includes(o.status) ? dec(0) : pendingNeed.minus(reserved).minus(available.gt(0) ? available : dec(0));
       requirements.push({
         ...r,
         item: it,
@@ -972,10 +1017,11 @@ export class ProductionService {
         tx.workshopDispatch.findMany({ where: { status: { in: ['SENT', 'PARTIALLY_RECEIVED'] } }, include: { lines: true }, orderBy: { sentAt: 'asc' } }),
       ]);
       const shortages: { orderId: string; number: string; materialItemId: string; shortage: string }[] = [];
+      const services = await this.serviceIds(tx, active.flatMap((o) => o.requirements.map((r) => r.materialItemId)));
       for (const o of active) {
         for (const r of o.requirements) {
           const pendingNeed = dec(r.requiredQty.toString()).minus(r.issuedQty.toString());
-          if (pendingNeed.lte(0)) continue;
+          if (pendingNeed.lte(0) || services.has(r.materialItemId)) continue;
           const reserved = await this.stock.reservationPending(tx, r.reservationId);
           if (reserved.gte(pendingNeed)) continue;
           const free = await this.stock.available(tx, r.materialItemId, o.materialsWarehouseId);
