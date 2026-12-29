@@ -41,7 +41,12 @@ const WriteOffSchema = ReturnMaterialsSchema.and(z.object({ reason: z.string().t
 const WorkshopQuery = z.object({ workshopId: z.string().uuid() });
 const OptionalWorkshop = z.object({ workshopId: z.string().uuid().optional() });
 const CloseSchema = z
-  .object({ acceptPendingConsumption: z.boolean().default(false), reason: z.string().trim().max(500).optional().nullable() })
+  .object({
+    acceptPendingConsumption: z.boolean().default(false),
+    reason: z.string().trim().max(500).optional().nullable(),
+    /** Prendas terminadas a ingresar a stock en el mismo paso del cierre. */
+    lines: ProductionOutputCreateSchema.shape.lines.optional(),
+  })
   .default({});
 
 @Controller('production')

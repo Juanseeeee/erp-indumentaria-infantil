@@ -73,9 +73,7 @@ export default function ProductionOrderPage({ params }: { params: Promise<{ id: 
   const { data: md } = useMasterData();
   const [tab, setTab] = useState('prendas');
   const [cancelling, setCancelling] = useState(false);
-  const [closingShort, setClosingShort] = useState(false);
   const [reason, setReason] = useState('');
-  const [closeReason, setCloseReason] = useState('');
   const { data: o, isLoading, error } = useQuery({ queryKey: ['production-order', id], queryFn: () => api.get<Detail>(`/production/orders/${id}`) });
   const config = useQuery({ queryKey: ['production-config'], queryFn: () => api.get<Config>('/production/config') });
   const refresh = () => {
@@ -84,7 +82,6 @@ export default function ProductionOrderPage({ params }: { params: Promise<{ id: 
     qc.invalidateQueries({ queryKey: ['stock'] });
   };
   const release = useAction(`/production/orders/${id}/release`, refresh, 'Orden liberada: ficha congelada y materiales reservados.');
-  const close = useAction(`/production/orders/${id}/close`, refresh, 'Orden cerrada. Se calculó el costo real.');
   const cancel = useAction(`/production/orders/${id}/cancel`, refresh, 'Orden cancelada.');
   const consume = useAction(`/production/orders/${id}/consume-by-sheet`, refresh, 'Consumo de materiales registrado según la ficha.');
   const purchaseReq = useMutation({
@@ -115,16 +112,6 @@ export default function ProductionOrderPage({ params }: { params: Promise<{ id: 
             {active && shortages.length > 0 && can('purchasing.order') && (
               <Button data-tour="op-detalle-pedir-faltantes" variant="secondary" loading={purchaseReq.isPending} onClick={() => purchaseReq.mutate()}>Pedir faltantes a Compras</Button>
             )}
-            {['IN_PROGRESS', 'COMPLETED'].includes(o.status) && can('production.plan') && (
-              <Button
-                data-tour="op-detalle-cerrar"
-                variant={o.status === 'COMPLETED' ? 'primary' : 'secondary'}
-                loading={close.isPending}
-                onClick={() => (o.pendingConsumption.length ? setClosingShort(true) : close.mutate({}))}
-              >
-                Cerrar y calcular costo
-              </Button>
-            )}
             {['DRAFT', 'RELEASED', 'IN_PROGRESS'].includes(o.status) && can('production.plan') && !cancelling && (
               <Button data-tour="op-detalle-cancelar" variant="ghost" onClick={() => setCancelling(true)}>Cancelar</Button>
             )}
@@ -146,21 +133,7 @@ export default function ProductionOrderPage({ params }: { params: Promise<{ id: 
           />
         </div>
       )}
-      {closingShort && (
-        <div className="mb-4" data-tour="op-detalle-panel-cerrar">
-          <ConfirmPanel
-            title={`Cerrar ${o.number} sin registrar todo el consumo`}
-            impact={`Falta consumir según la ficha: ${o.pendingConsumption.map((p) => `${p.sku} ${fmtQty(p.qty)}`).join(', ')}. Si el material se usó, primero registrá la recepción de la compra y «Consumir según ficha»: si cerrás así, el costo real no lo incluye.`}
-            requireReason
-            reason={closeReason}
-            setReason={setCloseReason}
-            confirmLabel="Cerrar igual"
-            loading={close.isPending}
-            onConfirm={() => close.mutate({ acceptPendingConsumption: true, reason: closeReason }, { onSuccess: () => setClosingShort(false) })}
-            onCancel={() => setClosingShort(false)}
-          />
-        </div>
-      )}
+      <OrderGuide o={o} reasons={config.data?.defectReasons ?? []} onDone={refresh} goTab={setTab} warehouseName={wh} />
       {active && o.pendingConsumption.length > 0 && (
         <div data-tour="op-detalle-consumo-pendiente" className="mb-4 flex flex-wrap items-center gap-3 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">
           <AlertTriangle className="size-4" aria-hidden />
@@ -174,7 +147,7 @@ export default function ProductionOrderPage({ params }: { params: Promise<{ id: 
       )}
       {active && shortages.length > 0 && (
         <p data-tour="op-detalle-faltantes" className="mb-4 flex items-center gap-2 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">
-          <AlertTriangle className="size-4" aria-hidden /> Faltan materiales: {shortages.map((s) => `${s.item?.sku} (${fmtQty(s.shortage)} ${s.uom ?? ''})`).join(', ')}. Se reservó lo disponible; lo que falta se reserva y consume cuando registres la recepción de la compra.
+          <AlertTriangle className="size-4" aria-hidden /> Insumos con stock insuficiente: {shortages.map((s) => `${s.item?.sku} (${fmtQty(s.shortage)} ${s.uom ?? ''})`).join(', ')}. La orden sigue igual: al ingresar las prendas se descuentan según la ficha (el stock puede quedar negativo) y el costo usa el último costo cargado. Podés pedirlos a Compras o corregir el stock.
         </p>
       )}
 
@@ -197,6 +170,331 @@ export default function ProductionOrderPage({ params }: { params: Promise<{ id: 
       {tab === 'talleres' && <WorkshopsTab o={o} active={active} workshops={config.data?.workshops ?? []} onDone={refresh} />}
       {tab === 'ingresos' && <OutputsTab o={o} active={active} reasons={config.data?.defectReasons ?? []} onDone={refresh} />}
       {tab === 'costos' && <CostsTab o={o} />}
+    </div>
+  );
+}
+
+/**
+ * Guía paso a paso de la orden: muestra solo lo que falta hacer (liberar → cada etapa → ingreso a stock y cierre),
+ * sin tener que ir de pestaña en pestaña. El último paso ingresa las prendas OK a stock y cierra en una sola operación.
+ */
+function OrderGuide({
+  o,
+  reasons,
+  onDone,
+  goTab,
+  warehouseName,
+}: {
+  o: Detail;
+  reasons: { id: string; name: string }[];
+  onDone: () => void;
+  goTab: (t: string) => void;
+  warehouseName: (id: string | null) => string;
+}) {
+  const can = useCan();
+  const [reporting, setReporting] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
+  const release = useAction(`/production/orders/${o.id}/release`, onDone, 'Orden liberada: ficha congelada y materiales reservados.');
+  if (o.status === 'CANCELLED') return null;
+
+  const planned = o.lines.reduce((a, l) => a + Number(l.plannedQty), 0);
+  const incoming = (i: number) => (i === 0 ? planned : Number(o.stages[i - 1]!.completedQty));
+  const firstOpen = o.stages.findIndex((st) => st.status === 'PENDING' || st.status === 'IN_PROGRESS');
+  const stagesDone = o.stages.length > 0 && firstOpen < 0;
+  const active = ['RELEASED', 'IN_PROGRESS', 'COMPLETED'].includes(o.status);
+  const showFinish = active && (firstOpen < 0 || finishing);
+  const actual = o.costs.find((c) => c.kind === 'ACTUAL');
+  const inStock = o.lines.reduce((a, l) => a + Number(l.goodQty), 0);
+
+  // Pasos para la barra de progreso.
+  type Step = { key: string; label: string; state: 'done' | 'current' | 'todo' };
+  const steps: Step[] = [
+    { key: 'release', label: 'Liberar', state: o.status === 'DRAFT' ? 'current' : 'done' },
+    ...o.stages.map((st, i): Step => ({
+      key: st.id,
+      label: st.stage?.name ?? `Etapa ${i + 1}`,
+      state: st.status === 'DONE' || st.status === 'SKIPPED' ? 'done' : o.status !== 'DRAFT' && !finishing && i === firstOpen ? 'current' : 'todo',
+    })),
+    { key: 'close', label: 'Ingreso a stock y cierre', state: o.status === 'CLOSED' ? 'done' : showFinish ? 'current' : 'todo' },
+  ];
+
+  const current = firstOpen >= 0 ? o.stages[firstOpen]! : null;
+  const external = current && (current.stage?.isExternal || current.workshop);
+
+  return (
+    <Card className="mb-4 p-4" tour="op-guia">
+      <ol className="mb-4 flex flex-wrap items-center gap-2 text-xs">
+        {steps.map((st, i) => (
+          <li key={st.key} className="flex items-center gap-2">
+            <span
+              className={cn(
+                'flex items-center gap-1.5 rounded-full px-2.5 py-1',
+                st.state === 'done' && 'bg-success-soft text-success',
+                st.state === 'current' && 'bg-accent text-accent-text font-medium',
+                st.state === 'todo' && 'bg-surface-2 text-muted',
+              )}
+            >
+              {st.state === 'done' ? '✓' : i + 1} {st.label}
+            </span>
+            {i < steps.length - 1 && <span className="text-muted" aria-hidden>›</span>}
+          </li>
+        ))}
+      </ol>
+
+      {o.status === 'DRAFT' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p>
+            <strong>Paso 1: liberar la orden.</strong> Se congela la ficha técnica, se reservan los materiales y se arma el recorrido de etapas.
+          </p>
+          {can('production.plan') && (
+            <Button data-tour="op-guia-liberar" loading={release.isPending} onClick={() => release.mutate({})}>Liberar orden</Button>
+          )}
+        </div>
+      )}
+
+      {active && current && !finishing && (
+        <div className="flex flex-col gap-2 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>
+              <strong>Ahora: {current.stage?.name}</strong> (etapa {firstOpen + 1} de {o.stages.length}).{' '}
+              {firstOpen === 0 ? <>Entran las {planned} prendas planificadas.</> : <>Llegan {incoming(firstOpen)} prendas OK de «{o.stages[firstOpen - 1]!.stage?.name}».</>}
+              {Number(current.completedQty) + Number(current.defectQty) > 0 && (
+                <> Ya se informaron {fmtQty(current.completedQty)} OK{!isZero(current.defectQty) && ` y ${fmtQty(current.defectQty)} con falla`}.</>
+              )}
+            </p>
+            {external ? (
+              <Button variant="secondary" onClick={() => goTab('talleres')}>La hace un taller: ir a Talleres</Button>
+            ) : (
+              can('production.report') && (
+                <Button data-tour="op-guia-etapa" onClick={() => setReporting(current.stageId)}>Terminar {current.stage?.name}</Button>
+              )
+            )}
+          </div>
+          <p className="text-xs text-muted">
+            Al terminarla cargás cuántas salieron OK y cuántas con falla; la etapa siguiente arranca con las OK.
+            {can('production.plan') && (
+              <>
+                {' '}
+                <button type="button" className="underline" onClick={() => setFinishing(true)}>Terminar la orden ahora y saltear las etapas que faltan</button>
+              </>
+            )}
+          </p>
+        </div>
+      )}
+
+      {showFinish && can('production.plan') && (
+        <FinishPanel o={o} reasons={reasons} stagesDone={stagesDone} onCancel={finishing ? () => setFinishing(false) : undefined} onDone={() => { setFinishing(false); onDone(); }} warehouseName={warehouseName} />
+      )}
+      {showFinish && !can('production.plan') && (
+        <p className="text-sm">Las etapas están terminadas. Falta ingresar las prendas a stock y cerrar la orden: lo hace Dirección o Producción.</p>
+      )}
+
+      {o.status === 'CLOSED' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p>
+            <strong>Orden cerrada.</strong> Ingresaron <strong>{inStock}</strong> prendas a «{warehouseName(o.outputWarehouseId)}».
+            {actual && can('costs.view') && <> Costo real: <strong>{fmtMoney(actual.unitCost)}</strong> por prenda.</>}
+          </p>
+          <Link className="text-accent underline" href={`/stock?deposito=${o.outputWarehouseId}`}>Ver el stock</Link>
+        </div>
+      )}
+
+      {reporting && (() => {
+        const i = o.stages.findIndex((st) => st.stageId === reporting);
+        if (i < 0) return null;
+        return (
+          <StageReportModal
+            o={o}
+            stage={o.stages[i]!}
+            incoming={incoming(i)}
+            previousName={i === 0 ? null : (o.stages[i - 1]!.stage?.name ?? null)}
+            previousOpen={false}
+            reasons={reasons}
+            onClose={() => setReporting(null)}
+            onDone={() => {
+              setReporting(null);
+              onDone();
+            }}
+          />
+        );
+      })()}
+    </Card>
+  );
+}
+
+/** Reparte `n` unidades entre las variantes en proporción a lo pendiente (resto mayor). */
+function spread(pending: { vid: string; qty: number }[], n: number): Record<string, number> {
+  const total = pending.reduce((a, p) => a + p.qty, 0);
+  const out: Record<string, number> = {};
+  if (!total || n <= 0) return out;
+  const raw = pending.map((p) => ({ vid: p.vid, exact: (p.qty * Math.min(n, total)) / total }));
+  let left = Math.min(n, total);
+  for (const r of raw) {
+    out[r.vid] = Math.floor(r.exact);
+    left -= out[r.vid]!;
+  }
+  for (const r of [...raw].sort((a, b) => (b.exact % 1) - (a.exact % 1))) {
+    if (left <= 0) break;
+    out[r.vid]! += 1;
+    left--;
+  }
+  return out;
+}
+
+/** Último paso: cuántas prendas salieron OK por talle → entran a stock, y se cierra la orden con el costo real. */
+function FinishPanel({
+  o,
+  reasons,
+  stagesDone,
+  onCancel,
+  onDone,
+  warehouseName,
+}: {
+  o: Detail;
+  reasons: { id: string; name: string }[];
+  stagesDone: boolean;
+  onCancel?: () => void;
+  onDone: () => void;
+  warehouseName: (id: string | null) => string;
+}) {
+  const key = useRef(crypto.randomUUID());
+  const sku = (vid: string) => o.cells.find((c) => c.itemId === vid)?.sku ?? vid;
+  const pending = o.lines
+    .map((l) => ({ vid: l.variantItemId, qty: Number(l.plannedQty) - Number(l.goodQty) - Number(l.secondQty) - Number(l.scrapQty) }))
+    .filter((p) => p.qty > 0);
+  const totalPending = pending.reduce((a, p) => a + p.qty, 0);
+  // Según las etapas: la última terminó con N OK (menos lo que ya se ingresó); el resto tuvo falla.
+  const last = stagesDone ? o.stages[o.stages.length - 1] : undefined;
+  const alreadyIn = o.outputs.reduce((a, out) => a + out.lines.reduce((b, l) => b + Number(l.approvedQty) + Number(l.secondQty), 0), 0);
+  const okFromStages = last ? Math.max(0, Number(last.completedQty) - alreadyIn) : totalPending;
+  const defects = Math.max(0, totalPending - okFromStages);
+  const [rows, setRows] = useState<Record<string, { approved: string; second: string; scrap: string; reason: string }>>(() => {
+    const scrap = spread(pending, defects);
+    return Object.fromEntries(pending.map((p) => [p.vid, { approved: String(p.qty - (scrap[p.vid] ?? 0)), second: '', scrap: scrap[p.vid] ? String(scrap[p.vid]) : '', reason: '' }]));
+  });
+  const [askReason, setAskReason] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const set = (vid: string, k: 'approved' | 'second' | 'scrap' | 'reason', v: string) =>
+    setRows((r) => {
+      const cur = r[vid]!;
+      if (k === 'reason') return { ...r, [vid]: { ...cur, reason: v } };
+      const val = v.replace(/\D/g, '');
+      const delta = k === 'approved' ? 0 : (Number(val) || 0) - (Number(cur[k]) || 0);
+      return { ...r, [vid]: { ...cur, [k]: val, ...(delta ? { approved: String(Math.max(0, (Number(cur.approved) || 0) - delta)) } : {}) } };
+    });
+  const sumOf = (k: 'approved' | 'second' | 'scrap') => Object.values(rows).reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const totals = { approved: sumOf('approved'), second: sumOf('second'), scrap: sumOf('scrap') };
+  const over = pending.filter((p) => (Number(rows[p.vid]?.approved) || 0) + (Number(rows[p.vid]?.second) || 0) + (Number(rows[p.vid]?.scrap) || 0) > p.qty);
+  const lines = Object.entries(rows)
+    .filter(([, r]) => Number(r.approved) + Number(r.second) + Number(r.scrap) > 0)
+    .map(([variantItemId, r]) => ({ variantItemId, approvedQty: r.approved || '0', secondQty: r.second || '0', scrapQty: r.scrap || '0', defectReasonId: r.reason || null }));
+
+  const close = useMutation({
+    mutationFn: (body: object) => api.post<{ cost: { unitCost: string; goodUnits: string } }>(`/production/orders/${o.id}/close`, body, { idempotencyKey: key.current }),
+    onSuccess: () => {
+      key.current = crypto.randomUUID();
+      toast.success(`Orden cerrada: ${totals.approved} prendas ingresaron a «${warehouseName(o.outputWarehouseId)}».`);
+      onDone();
+    },
+    onError: (e) => {
+      key.current = crypto.randomUUID();
+      const pend = e instanceof ApiError ? (e.details as { pendingConsumption?: { sku?: string; qty: string }[] } | undefined)?.pendingConsumption : undefined;
+      if (pend?.length) {
+        setAskReason(pend.map((p) => `${p.sku ?? 'material'} ${fmtQty(p.qty)}`).join(', '));
+        return;
+      }
+      toast.error(e instanceof ApiError && e.details?.fields ? e.details.fields.map((f) => f.message).join(' · ') : e.message);
+    },
+  });
+
+  return (
+    <div className="flex flex-col gap-3 text-sm" data-tour="op-guia-cierre">
+      <p>
+        <strong>Último paso: ingresar a stock y cerrar.</strong>{' '}
+        {totalPending > 0 ? (
+          <>
+            {last ? <>«{last.stage?.name}» terminó con <strong>{okFromStages}</strong> prendas OK{defects > 0 && <> y <strong>{defects}</strong> con falla</>}. </> : null}
+            Revisá cuántas salieron OK por talle: esas entran a «{warehouseName(o.outputWarehouseId)}» y se calcula el costo real.
+            {defects > 0 && ' Repartí las fallas en el talle donde estuvieron (precargadas en proporción).'}
+          </>
+        ) : (
+          <>Ya se ingresaron todas las prendas a stock. Falta cerrar para calcular el costo real.</>
+        )}
+      </p>
+      {totalPending > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted uppercase">
+                <th className="px-2 py-2 text-left">Talle</th>
+                <th className="px-2 py-2 text-right">Planificadas</th>
+                <th className="px-2 py-2 text-right">OK (a stock)</th>
+                {o.secondsWarehouseId && <th className="px-2 py-2 text-right">Segunda</th>}
+                <th className="px-2 py-2 text-right">Descarte</th>
+                {reasons.length > 0 && <th className="px-2 py-2 text-left">Motivo de la falla</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {pending.map((p) => (
+                <tr key={p.vid} className="border-b border-border last:border-0">
+                  <td className="px-2 py-1.5">{sku(p.vid)}</td>
+                  <td className="num px-2 py-1.5 text-right text-muted">{p.qty}</td>
+                  {(['approved', ...(o.secondsWarehouseId ? ['second'] : []), 'scrap'] as ('approved' | 'second' | 'scrap')[]).map((k) => (
+                    <td key={k} className="px-2 py-1.5 text-right">
+                      <Input className="num ml-auto w-20 text-right" inputMode="numeric" aria-label={`${k} ${sku(p.vid)}`} value={rows[p.vid]?.[k] ?? ''} onChange={(e) => set(p.vid, k, e.target.value)} />
+                    </td>
+                  ))}
+                  {reasons.length > 0 && (
+                    <td className="px-2 py-1.5">
+                      {(Number(rows[p.vid]?.scrap) || 0) + (Number(rows[p.vid]?.second) || 0) > 0 && (
+                        <Select aria-label="Motivo" value={rows[p.vid]?.reason ?? ''} onChange={(e) => set(p.vid, 'reason', e.target.value)}>
+                          <option value="">—</option>
+                          {reasons.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                        </Select>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {totalPending > 0 && (
+        <p className={cn('num text-xs', over.length ? 'text-danger' : 'text-muted')}>
+          Total: <strong>{totals.approved}</strong> OK a stock{o.secondsWarehouseId ? ` · ${totals.second} segunda` : ''} · {totals.scrap} descarte
+          {totals.approved + totals.second + totals.scrap < totalPending && ` · ${totalPending - totals.approved - totals.second - totals.scrap} no se produjeron`}
+          {over.length > 0 && ` · En ${over.map((p) => sku(p.vid)).join(', ')} hay más que las planificadas.`}
+        </p>
+      )}
+      {askReason && (
+        <div data-tour="op-detalle-panel-cerrar">
+          <ConfirmPanel
+            title="Falta registrar consumo de materiales"
+            impact={`No hay stock de: ${askReason}. Si el material se usó, primero registrá la recepción de la compra; si cerrás igual, el costo real no lo incluye.`}
+            requireReason
+            reason={reason}
+            setReason={setReason}
+            confirmLabel="Cerrar igual"
+            loading={close.isPending}
+            onConfirm={() => close.mutate({ lines, acceptPendingConsumption: true, reason })}
+            onCancel={() => setAskReason(null)}
+          />
+        </div>
+      )}
+      {!askReason && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            data-tour="op-detalle-cerrar"
+            disabled={over.length > 0 || (totalPending > 0 && !lines.length)}
+            loading={close.isPending}
+            onClick={() => close.mutate({ lines })}
+          >
+            {totalPending > 0 ? `Ingresar ${totals.approved} a stock y cerrar` : 'Cerrar y calcular costo'}
+          </Button>
+          {onCancel && <Button variant="secondary" onClick={onCancel}>Volver a las etapas</Button>}
+        </div>
+      )}
     </div>
   );
 }

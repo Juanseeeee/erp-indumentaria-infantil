@@ -218,7 +218,7 @@ Campo «Motivo» y «Agregar». Se usan al informar prendas con falla y en el co
 - Borrador → Liberada (botón «Liberar orden») o Cancelada.
 - Liberada → En curso automáticamente con la primera entrega de materiales, envío a taller, avance o ingreso.
 - En curso → Terminada automáticamente cuando se ingresó todo lo planificado.
-- En curso o Terminada → Cerrada («Cerrar y calcular costo»).
+- Liberada, En curso o Terminada → Cerrada (último paso de la guía: «Ingresar N a stock y cerrar» o «Cerrar y calcular costo»). Siempre tiene que haber prendas ingresadas.
 - Borrador, Liberada o En curso → Cancelada («Cancelar»). Una orden Terminada no se puede cancelar; se cierra.
 - Cerrada y Cancelada son finales. Error genérico de transición: «Una orden en estado X no puede pasar a Y.» y, para operaciones sobre órdenes no activas, «La orden está en estado X: no admite esta operación.»
 
@@ -239,8 +239,13 @@ Campo «Motivo» y «Agregar». Se usan al informar prendas con falla y en el co
 
 - **Ruta**: `/produccion/ordenes/<id>`. **Permiso**: `production.view`.
 - Encabezado: «OP-xxxxx · Modelo», fecha de entrega, prioridad, depósitos («materiales de X → Y») y versión de ficha («ficha vN»). Badge de estado.
-- Botones del encabezado (según estado y permisos): «Liberar orden» (Borrador, `production.plan`), «Pedir faltantes a Compras» (orden activa con faltantes, `purchasing.order`), «Cerrar y calcular costo» (En curso o Terminada, `production.plan`), «Cancelar» (Borrador, Liberada o En curso, `production.plan`).
-- Pestañas: «Prendas», «Materiales», «Etapas», «Talleres (N)», «Ingresos y calidad (N)» y «Costos» (solo con `costs.view`).
+- Botones del encabezado (según estado y permisos): «Liberar orden» (Borrador, `production.plan`), «Pedir faltantes a Compras» (orden activa con faltantes, `purchasing.order`), «Cancelar» (Borrador, Liberada o En curso, `production.plan`).
+- **Guía paso a paso** (arriba de las pestañas): una barra con los pasos «Liberar» → cada etapa del recorrido → «Ingreso a stock y cierre», con lo hecho tildado y el paso actual resaltado. Debajo muestra solo lo que falta hacer:
+  - Borrador: «Liberar orden».
+  - Etapa en curso: «Ahora: <etapa> (etapa N de M)», cuántas prendas llegan, y el botón «Terminar <etapa>» (abre el mismo formulario de OK / con falla de la pestaña Etapas). Si la etapa la hace un taller: «La hace un taller: ir a Talleres». El enlace «Terminar la orden ahora y saltear las etapas que faltan» (`production.plan`) pasa directo al último paso.
+  - Último paso «Ingresar a stock y cerrar» (`production.plan`): tabla por talle con «Planificadas», «OK (a stock)», «Segunda» (si la orden tiene depósito de segunda), «Descarte» y «Motivo de la falla». Viene precargada: las fallas informadas en las etapas se reparten como descarte en proporción a cada talle (corregilas al talle real). El botón «Ingresar N a stock y cerrar» ingresa las OK al depósito de producto terminado, consume los materiales según la ficha, libera las reservas y calcula el costo real, todo en una sola operación. Si ya estaba todo ingresado, el botón es «Cerrar y calcular costo».
+  - Cerrada: «Orden cerrada. Ingresaron N prendas a <depósito>», el costo real por prenda (con `costs.view`) y el enlace «Ver el stock».
+- Pestañas: «Prendas», «Materiales», «Etapas», «Talleres (N)», «Ingresos y calidad (N)» y «Costos» (solo con `costs.view`). La guía alcanza para el caso habitual; las pestañas quedan para ingresos parciales, talleres y correcciones.
 
 ### Cómo liberar una orden (reserva de materiales)
 1. En la orden en Borrador tocá «Liberar orden».
@@ -321,25 +326,26 @@ Si quedan materiales de la orden en poder de talleres aparece «Materiales de es
 - **Aprobadas** → entran al depósito de producto terminado. **Segunda** → al depósito de segunda selección (si la orden no tiene, la columna está deshabilitada: «La orden no tiene depósito para segunda selección.»). **Descarte** → solo se registra, no entra a stock.
 - Las prendas entran al stock valuadas al **costo estimado** de la prenda (materiales a costo promedio actual según ficha + tarifa del taller si corresponde).
 - **Recepción de taller**: requiere tarifa vigente; si no hay: «No hay tarifa cargada para este taller y modelo. Cargala en Configuración de producción.» Al confirmar se **consume del depósito del taller** el material que indica la ficha para las prendas recibidas (aprobadas + segunda + descarte). Si la ficha pide más de lo que el taller tenía de esa orden, consume lo que había y avisa: «<SKU>: la ficha indica X y el taller tenía Y de esta orden.» El envío pasa a recibido parcial o recibido.
-- **Producción interna** (backflush): lo que la planta no retiró explícitamente con «Entregar a planta» se consume solo según la ficha desde el depósito de materiales (primero lo reservado para la orden, después el libre). Si falta material, consume lo que hay y avisa: «<SKU>: faltan N en el depósito de materiales; el consumo queda pendiente. Cuando lo recibas, usá «Consumir según ficha».»
+- **Producción interna** (backflush): lo que la planta no retiró explícitamente con «Entregar a planta» se consume solo según la ficha desde el depósito de materiales (primero lo reservado para la orden, después el libre). **Nunca se frena por falta de stock**: si el stock del insumo no alcanza, se consume igual lo que indica la ficha, el saldo del insumo queda **negativo** (se ve en rojo en Stock, para corregirlo con una compra o un ajuste) y la parte sin stock se costea con el costo promedio o, si no hay, con el **último costo** cargado del insumo. Aviso: «<SKU>: se consumieron N más de lo que había en stock; el saldo quedó negativo y se costeó con el último costo. Revisá el stock de ese insumo.» Los servicios (talleres, bordado, «varios») no llevan stock y siempre se consumen a su último costo. Criterio: lo importante es que el costo sea correcto aunque el stock de insumos no esté al día. Las prendas terminadas, en cambio, nunca quedan negativas.
 - Cuando se ingresó todo lo planificado, la orden pasa a **Terminada**.
 - Errores: «Se ingresan más prendas que las planificadas (N). Ajustá la orden antes de ingresar el excedente.», «Se reciben más prendas que las enviadas al taller y pendientes (N).», «El envío ya está cerrado.», «El envío no corresponde a esta orden.», «La orden no está liberada.», «Hay prendas que no son de esta orden.»
 - Cada ingreso se lista con número, fecha, «recepción de taller» o «producción interna», cantidades, «costo est.» (con `costs.view`) y badge «Liquidado» si ya se liquidó al taller.
 
-### Consumo pendiente y «Consumir según ficha»
-Si hay prendas ingresadas cuyo consumo de materiales según ficha todavía no se registró (por ejemplo, porque faltaba material), la orden muestra el aviso amarillo: «Consumo de materiales pendiente por las prendas ya ingresadas: <SKU (cantidad)>. Cuando el material esté en stock (recepción de compra registrada), registralo para que el costo real lo incluya.» con el botón «Consumir según ficha» (permiso `production.materials`).
+### Consumo pendiente y «Consumir según ficha» (órdenes anteriores)
+Desde que el consumo no se frena por stock, las órdenes nuevas no quedan con consumo pendiente. Solo en órdenes anteriores con prendas ingresadas cuyo consumo según ficha no se registró, la orden muestra el aviso amarillo: «Consumo de materiales pendiente por las prendas ya ingresadas: <SKU (cantidad)>. Cuando el material esté en stock (recepción de compra registrada), registralo para que el costo real lo incluya.» con el botón «Consumir según ficha» (permiso `production.materials`).
 - El pendiente = consumo teórico de las prendas ingresadas − lo ya consumido − lo que está en poder de talleres.
-- «Consumir según ficha» descuenta todo el pendiente del depósito de materiales. Si no alcanza el stock falla con «Stock insuficiente de <SKU>: disponible X, se intenta descontar Y.» → registrá primero la recepción de la compra en ese depósito.
+- «Consumir según ficha» descuenta todo el pendiente del depósito de materiales, aunque el stock no alcance (queda negativo y se costea con el último costo).
 - Si no hay nada pendiente: «No hay consumos pendientes: lo entregado cubre la ficha de las prendas ingresadas.»
 - Aviso de éxito: «Consumo de materiales registrado según la ficha.»
 
 ### Cómo cerrar una orden
-1. Con la orden En curso o Terminada, tocá «Cerrar y calcular costo» (permiso `production.plan`).
+1. En la guía de la orden, al terminar las etapas (o con «Terminar la orden ahora…»), revisá la tabla de OK / descarte por talle y tocá «Ingresar N a stock y cerrar» (permiso `production.plan`). Si las prendas ya se ingresaron desde «Ingresos y calidad», el botón es «Cerrar y calcular costo».
 2. Requisitos:
    - **No puede haber materiales de la orden en poder de talleres**. Si hay: «Hay materiales de esta orden en poder de talleres: <SKU (cantidad)>. Registrá la devolución o el faltante antes de continuar.» → en la pestaña Talleres usá «Registrar devolución de …» o «Registrar faltante».
-   - **Consumo pendiente**: si hay consumo según ficha sin registrar, se abre el panel «Cerrar OP-… sin registrar todo el consumo», que explica lo que falta. Lo recomendado es registrar la recepción de la compra y tocar «Consumir según ficha». Si igual querés cerrar (por ejemplo, porque realmente se usó menos), completá «Motivo (obligatorio)» (mínimo 3 caracteres) y tocá «Cerrar igual»: el costo real no incluye ese material. Errores asociados: «Falta registrar el consumo de materiales según la ficha: …» y «Indicá el motivo para cerrar sin registrar todo el consumo de materiales.»
-3. Al cerrar: se liberan las reservas que quedaban, se cierran los envíos a taller, se calcula el **costo real** y la orden queda Cerrada. Aviso «Orden cerrada. Se calculó el costo real.»
-- Error si el estado no corresponde: «Solo se cierran órdenes en curso o terminadas.» (una orden solo Liberada, sin actividad, no se cierra: se cancela).
+   - **Prendas ingresadas**: no se cierra una orden sin prendas en stock: «Antes de cerrar, ingresá a stock las prendas terminadas (cuántas salieron OK por talle). Si no se produjo nada, cancelá la orden.»
+   - **Falta de insumos en stock: no impide cerrar.** Los insumos se consumen según la ficha igual (ver «Ingresos y calidad»): el costo real los incluye y el stock del insumo puede quedar negativo. Solo en órdenes anteriores con consumo pendiente puede aparecer el panel «Falta registrar consumo de materiales», que pide un motivo para «Cerrar igual».
+3. Al cerrar: las prendas OK entran al depósito de producto terminado (y las de segunda al de segunda), se liberan las reservas que quedaban, se cierran los envíos a taller, se calcula el **costo real** y la orden queda Cerrada. Aviso «Orden cerrada: N prendas ingresaron a <depósito>.»
+- Error si el estado no corresponde: «Solo se cierran órdenes en curso o terminadas.» (Borrador, Cerrada o Cancelada).
 - Se puede cerrar una orden En curso con prendas pendientes; lo no ingresado simplemente no se produce.
 
 ### Cómo cancelar una orden
@@ -386,7 +392,8 @@ Tabla con cada cálculo: «Estimado al liberar», «Real al cerrar» o «Consumi
 - **«No me deja liberar la orden»** → falta ficha técnica activa del modelo, o la ficha no tiene material para algún acabado de la orden. No es necesario tener todo el stock: se puede liberar con faltantes.
 - **«No veo el botón Liberar / Cerrar / Cancelar»** → necesitás `production.plan`; además Liberar solo aparece en Borrador, Cerrar en En curso/Terminada y Cancelar en Borrador/Liberada/En curso.
 - **«No me deja recibir del taller»** → falta la tarifa del taller para ese modelo (Config. de producción → «Tarifas de talleres»), o estás recibiendo más de lo enviado y pendiente.
-- **«No me deja cerrar»** → hay materiales en poder del taller (registrá devolución o faltante) o consumo pendiente según ficha (usá «Consumir según ficha» o cerrá con motivo).
+- **«No me deja cerrar»** → hay materiales en poder del taller (registrá devolución o faltante) o no se ingresó ninguna prenda (cargalas en el último paso de la guía). La falta de insumos en stock no frena el cierre.
+- **«Un insumo tiene stock negativo»** → se consumió en producción más de lo que figuraba en stock (el costo se calculó igual con su último costo). Registrá la compra que falta o corregí el stock con un ajuste.
 - **«La orden no aparece en Mis tareas»** → la orden no está Liberada/En curso, todas sus etapas están cerradas, o la próxima etapa está asignada a un taller.
 - **«No puedo cargar segunda»** → la orden se creó sin depósito de segunda selección.
 - **«Cambié la ficha y la orden sigue con la anterior»** → es así a propósito: la orden congela la versión vigente al liberarse.

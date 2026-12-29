@@ -426,7 +426,7 @@ describe('casos borde de producción', () => {
 
 describe('Producción en planta sin entregar materiales y compra que llega después', () => {
   const ent = { product: '', variant: '' };
-  it('consume según la ficha al ingresar, deja pendiente lo que falta y no cierra hasta registrarlo', async () => {
+  it('consume según la ficha al ingresar aunque falte stock: el insumo queda negativo y se costea con su último costo', async () => {
     const verde = await createMaterial(admin, t, 'TELA-VERDE');
     const boton = (await admin.post('/materials', { sku: 'BOTON', name: 'Botón', baseUomId: t.uomUn }).expect(201)).body.itemId as string;
     const product = (
@@ -439,7 +439,8 @@ describe('Producción en planta sin entregar materiales y compra que llega despu
       .put(`/production/tech-sheets/${product}/draft`, { stageIds: [ids.stages.CORTE!], materials: [{ materialItemId: verde, qtyPerUnit: '1' }, { materialItemId: boton, qtyPerUnit: '2' }] })
       .expect(200);
     await admin.post(`/production/tech-sheets/${product}/activate`).expect(201);
-    // Botones en stock (recepción sin OC); tela verde todavía no.
+    // Botones en stock (recepción sin OC); tela verde todavía no (su último costo es $3000).
+    await owner.material.update({ where: { itemId: verde }, data: { lastCost: '3000' } });
     await admin.post('/purchasing/receipts', { supplierId: ids.supplier, warehouseId: t.whA, lines: [{ itemId: boton, qty: '20', unitCost: '10' }] }).expect(201);
 
     const op = (
@@ -448,23 +449,18 @@ describe('Producción en planta sin entregar materiales y compra que llega despu
     const rel = await admin.post(`/production/orders/${op}/release`).expect(201);
     expect(rel.body.shortages.map((s: { materialItemId: string }) => s.materialItemId)).toEqual([verde]);
 
-    // Se ingresan las 10 prendas sin haber entregado materiales: los botones se consumen solos; la tela queda pendiente.
+    // Se ingresan las 10 prendas sin haber entregado materiales: se consume todo según la ficha, haya o no stock.
     const out = await admin.post(`/production/orders/${op}/output`, { lines: [{ variantItemId: v, approvedQty: '10' }] }).expect(201);
-    expect(out.body.pendingConsumption).toEqual([expect.objectContaining({ materialItemId: verde, qty: '10' })]);
+    expect(out.body.pendingConsumption).toEqual([]);
     expect(out.body.warnings.join(' ')).toContain('TELA-VERDE');
     expect((await stockOf(boton, t.whA)).onHand).toBe('0');
+    expect((await stockOf(verde, t.whA)).onHand).toBe('-10');
     expect((await stockOf(v, t.whB)).onHand).toBe('10');
-    let detail = (await admin.get(`/production/orders/${op}`).expect(200)).body;
+    const detail = (await admin.get(`/production/orders/${op}`).expect(200)).body;
     expect(detail.status).toBe('COMPLETED');
-    expect(detail.pendingConsumption).toEqual([expect.objectContaining({ sku: 'TELA-VERDE', qty: '10' })]);
+    expect(detail.pendingConsumption).toEqual([]);
 
-    // No se puede cerrar sin registrar el consumo (ni consumir sin stock).
-    const close = await admin.post(`/production/orders/${op}/close`, {});
-    expect(close.status).toBe(422);
-    expect(close.body.message).toContain('Consumir según ficha');
-    expect((await admin.post(`/production/orders/${op}/consume-by-sheet`)).status).toBe(409);
-
-    // Llega la compra: se pidieron 12 m, el proveedor entrega 10 y no va a mandar el resto.
+    // Llega la compra después: el saldo del insumo vuelve a cero (no se consume dos veces).
     const po = await admin
       .post('/purchasing/orders', { supplierId: ids.supplier, warehouseId: t.whA, lines: [{ itemId: verde, qty: '12', unitPrice: '3000', vatRate: '21' }] })
       .expect(201);
@@ -477,27 +473,43 @@ describe('Producción en planta sin entregar materiales y compra que llega despu
     expect((await owner.purchaseOrder.findUniqueOrThrow({ where: { id: po.body.id } })).status).toBe('CLOSED');
     const closedLog = await owner.auditLog.findFirst({ where: { companyId: t.companyId, entity: 'purchase_order', entityId: po.body.id, action: 'close' } });
     expect(closedLog?.reason).toContain('no entrega el resto');
-
-    detail = (await admin.post(`/production/orders/${op}/consume-by-sheet`).expect(201)).body;
-    expect(detail.pendingConsumption).toEqual([]);
     expect((await stockOf(verde, t.whA)).onHand).toBe('0');
+
     const closed = await admin.post(`/production/orders/${op}/close`, {}).expect(201);
-    // Materiales: 10 m × 3000 + 20 botones × 10.
+    // Materiales: 10 m × 3000 (último costo) + 20 botones × 10.
     expect(closed.body.cost.materials).toBe('30200');
   });
 
-  it('cerrar sin registrar todo el consumo exige el motivo y queda auditado', async () => {
-    // El enterito ya no tiene tela ni botones en stock: el ingreso deja todo pendiente.
+  it('un insumo sin stock ni costo promedio se costea con su último costo y no frena el cierre', async () => {
+    // El enterito ya no tiene tela ni botones en stock.
+    await owner.material.update({ where: { itemId: (await owner.item.findFirstOrThrow({ where: { companyId: t.companyId, sku: 'BOTON' } })).id }, data: { lastCost: '10' } });
     const op = (
       await admin.post('/production/orders', { productId: ent.product, materialsWarehouseId: t.whA, outputWarehouseId: t.whB, lines: [{ variantItemId: ent.variant, qty: '1' }] }).expect(201)
     ).body.id as string;
     await admin.post(`/production/orders/${op}/release`).expect(201);
-    const out = await admin.post(`/production/orders/${op}/output`, { lines: [{ variantItemId: ent.variant, approvedQty: '1' }] }).expect(201);
-    expect(out.body.pendingConsumption).toHaveLength(2);
-    expect((await admin.post(`/production/orders/${op}/close`, { acceptPendingConsumption: true })).status).toBe(422);
-    await admin.post(`/production/orders/${op}/close`, { acceptPendingConsumption: true, reason: 'Se cortó con retazos de otra orden' }).expect(201);
-    const log = await owner.auditLog.findFirst({ where: { companyId: t.companyId, entity: 'production_order', entityId: op, action: 'close' } });
-    expect(log?.reason).toBe('Se cortó con retazos de otra orden');
+    const closed = await admin.post(`/production/orders/${op}/close`, { lines: [{ variantItemId: ent.variant, approvedQty: '1' }] }).expect(201);
+    // 1 m de tela (promedio 3000 de la compra) + 2 botones × 10 (último costo, sin stock).
+    expect(closed.body.cost.materials).toBe('3020');
+  });
+
+  it('cerrar ingresa a stock las prendas indicadas en el mismo paso; sin prendas ingresadas no se cierra', async () => {
+    const op = (
+      await admin.post('/production/orders', { productId: ent.product, materialsWarehouseId: t.whA, outputWarehouseId: t.whB, lines: [{ variantItemId: ent.variant, qty: '10' }] }).expect(201)
+    ).body.id as string;
+    await admin.post(`/production/orders/${op}/release`).expect(201);
+    const before = (await stockOf(ent.variant, t.whB)).onHand;
+    // Sin ingresar prendas el cierre se rechaza (antes calculaba un costo sin mover stock).
+    const blocked = await admin.post(`/production/orders/${op}/close`, { acceptPendingConsumption: true, reason: 'x' });
+    expect(blocked.status).toBe(422);
+    expect(blocked.body.message).toContain('ingresá a stock');
+    // Ingreso + cierre en un paso: 9 OK y 1 descarte (aunque falten insumos en stock).
+    const lines = [{ variantItemId: ent.variant, approvedQty: '9', scrapQty: '1' }];
+    const closed = await admin.post(`/production/orders/${op}/close`, { lines }).expect(201);
+    expect(closed.body.cost.goodUnits).toBe('9');
+    expect(Number((await stockOf(ent.variant, t.whB)).onHand)).toBe(Number(before) + 9);
+    const detail = (await admin.get(`/production/orders/${op}`).expect(200)).body;
+    expect(detail.status).toBe('CLOSED');
+    expect(detail.outputs).toHaveLength(1);
   });
 });
 

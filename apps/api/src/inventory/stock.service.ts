@@ -22,6 +22,11 @@ export interface MoveInput {
   /** Reserva propia que este movimiento consume (p.ej. la OP consume la reserva de sus materiales). */
   reservationId?: string | null;
   occurredAt?: Date;
+  /**
+   * Permite que la salida deje el saldo negativo aunque el artículo no lo admita en general
+   * (consumo de producción según ficha: los números no pueden depender de que el stock esté al día).
+   */
+  allowNegative?: boolean;
 }
 
 interface BalanceRow {
@@ -106,13 +111,21 @@ export class StockService {
       }
     }
 
+    const negativeOk = item.allowNegative || !!input.allowNegative;
+    // Salida sin costo promedio (servicios, o insumos que se consumen sin stock cargado): se valoriza
+    // con el último costo del material; si no, el costo de la orden quedaría en $0.
+    let avgCost = row.avg_cost.toString();
+    if (qty.isNegative() && negativeOk && dec(avgCost).isZero()) {
+      const m = await tx.material.findUnique({ where: { itemId: item.id }, select: { lastCost: true } });
+      if (m?.lastCost) avgCost = m.lastCost.toString();
+    }
     const result = applyMovement(
-      { onHand: row.on_hand.toString(), reserved: '0', avgCost: row.avg_cost.toString(), allowNegative: item.allowNegative },
+      { onHand: row.on_hand.toString(), reserved: '0', avgCost, allowNegative: negativeOk },
       { type: input.type, qty: qty.toString(), unitCost: input.unitCost },
     );
 
     // Control agregado: lo reservado por otros documentos no se puede tocar.
-    if (qty.isNegative() && !item.allowNegative) {
+    if (qty.isNegative() && !negativeOk) {
       const t = await this.totals(tx, input.itemId, input.warehouseId);
       const freeAfter = t.onHand.plus(qty).minus(t.reserved.minus(released));
       if (freeAfter.isNegative()) {

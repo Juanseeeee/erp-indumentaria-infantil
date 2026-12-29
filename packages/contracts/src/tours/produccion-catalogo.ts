@@ -124,7 +124,7 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
         route: '/produccion/ordenes/*',
         target: 'op-detalle-cerrar',
         title: '7. Cerrar',
-        body: 'Con la orden En curso o Terminada aparece «Cerrar y calcular costo»: libera las reservas que quedaban y calcula el costo real. Cada paso tiene su propio recorrido guiado.',
+        body: 'Arriba de la orden, la guía paso a paso muestra solo lo que falta. Al terminar las etapas, el último paso es «Ingresar a stock y cerrar»: cargás cuántas salieron OK por talle, entran a stock y se calcula el costo real en la misma operación.',
       },
     ],
   },
@@ -880,8 +880,8 @@ export const TOURS_PRODUCCION_CATALOGO: Tour[] = [
       {
         route: '/produccion/ordenes/*',
         target: 'op-detalle-cerrar',
-        title: 'Cerrar y calcular costo',
-        body: 'Tocá «Cerrar y calcular costo»: se liberan las reservas, se cierran los envíos a taller y se calcula el costo real. Lo no ingresado simplemente no se produce.',
+        title: 'Ingresar a stock y cerrar',
+        body: 'En el último paso de la guía revisá cuántas salieron OK por talle (las fallas de las etapas vienen precargadas como descarte) y tocá «Ingresar … a stock y cerrar»: las OK entran al depósito, se liberan las reservas y se calcula el costo real. Lo no ingresado simplemente no se produce.',
       },
       {
         route: '/produccion/ordenes/*',

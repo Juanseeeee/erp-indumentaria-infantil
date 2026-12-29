@@ -159,6 +159,7 @@ export async function assertReconciled(companyId: string) {
     LEFT JOIN m ON m.item_id = b.item_id AND m.warehouse_id = b.warehouse_id AND m.lot_id IS NOT DISTINCT FROM b.lot_id
     LEFT JOIN r ON r.item_id = b.item_id AND r.warehouse_id = b.warehouse_id AND b.lot_id IS NULL
     WHERE b.company_id = ${companyId}::uuid
-      AND (b.on_hand <> COALESCE(m.s, 0) OR (b.lot_id IS NULL AND b.reserved <> COALESCE(r.s, 0)) OR b.on_hand < 0)`;
+      AND (b.on_hand <> COALESCE(m.s, 0) OR (b.lot_id IS NULL AND b.reserved <> COALESCE(r.s, 0))
+        OR (b.on_hand < 0 AND NOT EXISTS (SELECT 1 FROM items i WHERE i.id = b.item_id AND (i.allow_negative OR i.kind = 'MATERIAL'))))`;
   return diffs;
 }

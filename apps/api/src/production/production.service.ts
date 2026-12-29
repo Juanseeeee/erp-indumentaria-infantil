@@ -145,35 +145,32 @@ export class ProductionService {
 
   /**
    * Registra el consumo pendiente según la ficha desde el depósito de materiales.
-   * `partial`: consume lo que haya (libre + reservado para la orden) y devuelve lo que no se pudo.
-   * Sin `partial` falla si falta stock (mensaje de stock insuficiente).
+   * Nunca se frena por falta de stock: lo importante es que el costo sea correcto. Si el stock no alcanza
+   * el saldo queda negativo (visible en Stock para corregirlo) y la parte sin stock se valoriza con el
+   * costo promedio o, si no hay, con el último costo del insumo. `short` informa esos casos.
    */
-  private async consumeGap(tx: Tx, ctx: RequestContext, o: Order, reason: string, partial: boolean) {
+  private async consumeGap(tx: Tx, ctx: RequestContext, o: Order, reason: string) {
     const gaps = await this.consumptionGap(tx, o);
     await this.stock.prelock(tx, ctx.companyId, gaps.map((g) => ({ itemId: g.materialItemId, warehouseId: o.materialsWarehouseId })));
-    const missing: { materialItemId: string; sku?: string; qty: string }[] = [];
+    const items = await tx.item.findMany({ where: { id: { in: gaps.map((g) => g.materialItemId) } }, select: { id: true, sku: true, allowNegative: true } });
+    const short: { materialItemId: string; sku?: string; qty: string }[] = [];
     for (const g of gaps) {
+      const item = items.find((i) => i.id === g.materialItemId);
       const r = await this.requirement(tx, ctx, o, g.materialItemId);
       const own = await this.stock.reservationPending(tx, r.reservationId);
       const free = await this.stock.available(tx, g.materialItemId, o.materialsWarehouseId);
       const avail = own.plus(free.gt(0) ? free : dec(0));
-      const take = partial && avail.lt(g.qty) ? avail : g.qty;
-      if (take.gt(0)) {
-        await this.stock.moveOutFifo(tx, ctx, {
-          itemId: g.materialItemId, warehouseId: o.materialsWarehouseId, type: 'PROD_ISSUE', qty: take.toString(),
-          sourceDocType: SRC, sourceDocId: o.id, sourceLineId: r.id, reservationId: r.reservationId, reason,
-        });
-        await tx.productionRequirement.update({ where: { id: r.id }, data: { issuedQty: { increment: take.toString() }, consumedQty: { increment: take.toString() } } });
-        r.issuedQty = new Prisma.Decimal(dec(r.issuedQty.toString()).plus(take).toString());
-        r.consumedQty = new Prisma.Decimal(dec(r.consumedQty.toString()).plus(take).toString());
-      }
-      if (take.lt(g.qty)) missing.push({ materialItemId: g.materialItemId, qty: g.qty.minus(take).toString() });
+      await this.stock.moveOutFifo(tx, ctx, {
+        itemId: g.materialItemId, warehouseId: o.materialsWarehouseId, type: 'PROD_ISSUE', qty: g.qty.toString(),
+        sourceDocType: SRC, sourceDocId: o.id, sourceLineId: r.id, reservationId: r.reservationId, reason, allowNegative: true,
+      });
+      await tx.productionRequirement.update({ where: { id: r.id }, data: { issuedQty: { increment: g.qty.toString() }, consumedQty: { increment: g.qty.toString() } } });
+      r.issuedQty = new Prisma.Decimal(dec(r.issuedQty.toString()).plus(g.qty).toString());
+      r.consumedQty = new Prisma.Decimal(dec(r.consumedQty.toString()).plus(g.qty).toString());
+      // Los servicios no llevan stock: no es un faltante.
+      if (avail.lt(g.qty) && !item?.allowNegative) short.push({ materialItemId: g.materialItemId, sku: item?.sku, qty: g.qty.minus(avail).toString() });
     }
-    if (missing.length) {
-      const items = await tx.item.findMany({ where: { id: { in: missing.map((m) => m.materialItemId) } }, select: { id: true, sku: true } });
-      for (const m of missing) m.sku = items.find((i) => i.id === m.materialItemId)?.sku;
-    }
-    return { consumed: gaps.length - missing.length, missing };
+    return { consumed: gaps.length, short };
   }
 
   // ─── Alta ───
@@ -375,7 +372,8 @@ export class ProductionService {
             await tx.productionRequirement.update({ where: { id: r.id }, data: { issuedQty: { increment: l.qty }, atWorkshopQty: { increment: l.qty } } });
           } else {
             if (lotId) await this.stock.move(tx, ctx, { ...common, warehouseId: o.materialsWarehouseId, lotId, type: 'PROD_ISSUE', qty: dec(l.qty).negated().toString() });
-            else await this.stock.moveOutFifo(tx, ctx, { ...common, warehouseId: o.materialsWarehouseId, type: 'PROD_ISSUE', qty: l.qty });
+            // Entrega a planta: no se frena por stock desactualizado (queda negativo y se costea igual).
+            else await this.stock.moveOutFifo(tx, ctx, { ...common, warehouseId: o.materialsWarehouseId, type: 'PROD_ISSUE', qty: l.qty, allowNegative: true });
             await tx.productionRequirement.update({ where: { id: r.id }, data: { issuedQty: { increment: l.qty }, consumedQty: { increment: l.qty } } });
           }
         }
@@ -587,127 +585,131 @@ export class ProductionService {
       ctx,
       async (tx) => {
         const o = await this.lock(tx, id);
-        this.assertActive(o);
-        if (!o.techSheetVersionId) throw new DomainError(ErrorCodes.TRANSICION_INVALIDA, 'La orden no está liberada.');
-        const dispatch = input.dispatchId
-          ? await tx.workshopDispatch.findUnique({ where: { id: input.dispatchId }, include: { lines: true } })
-          : null;
-        if (input.dispatchId && (!dispatch || dispatch.orderId !== id)) throw new DomainError(ErrorCodes.VALIDACION, 'El envío no corresponde a esta orden.');
-        if (dispatch && dispatch.status === 'CLOSED') throw new DomainError(ErrorCodes.TRANSICION_INVALIDA, 'El envío ya está cerrado.');
-        const workshopId = dispatch?.workshopId ?? null;
-        const rate = workshopId ? await currentWorkshopRate(tx, workshopId, o.productId) : null;
-        if (workshopId && !rate) {
-          throw new DomainError(ErrorCodes.VALIDACION, 'No hay tarifa cargada para este taller y modelo. Cargala en Configuración de producción.');
-        }
-        const bom = await this.bom(tx, o.techSheetVersionId);
-        const wsWh = workshopId ? await this.workshopWarehouse(tx, workshopId) : null;
-        const outputs = await tx.productionOutputLine.findMany({ where: { output: { orderId: id } } });
-        const number = `IP-${await this.numbering.next(tx, ctx.companyId, 'PRODUCTION_OUTPUT', '', 6)}`;
-        const out = await tx.productionOutput.create({
-          data: { companyId: ctx.companyId, number, orderId: id, workshopId, dispatchId: dispatch?.id ?? null, notes: input.notes, createdBy: ctx.userId },
-        });
-
-        const costMap = await this.materialCostMap(tx, [...new Set(bom.flatMap((b) => [b.materialItemId, ...Object.values(b.colorMap)]).filter((x): x is string => !!x))], o.materialsWarehouseId);
-        // Corte siempre; mano de obra propia solo si se confeccionó en planta (si vino de un taller, va su tarifa).
-        const extras = await this.unitExtras(tx, ctx.companyId, o.techSheetVersionId);
-        const unitExtra = { cutting: extras.cutting, labor: workshopId ? 0 : extras.labor };
-        const warnings: string[] = [];
-        const touched = input.lines.flatMap((l) => [
-          { itemId: l.variantItemId, warehouseId: o.outputWarehouseId },
-          ...(o.secondsWarehouseId ? [{ itemId: l.variantItemId, warehouseId: o.secondsWarehouseId }] : []),
-        ]);
-        await this.stock.prelock(tx, ctx.companyId, touched);
-
-        for (const l of input.lines) {
-          const line = o.lines.find((x) => x.variantItemId === l.variantItemId);
-          if (!line) throw new DomainError(ErrorCodes.VALIDACION, 'Hay prendas que no son de esta orden.');
-          const units = dec(l.approvedQty).plus(l.secondQty).plus(l.scrapQty);
-          if (units.lte(0)) continue;
-          const already = sum(outputs.filter((x) => x.variantItemId === l.variantItemId).map((x) => dec(x.approvedQty.toString()).plus(x.secondQty.toString()).plus(x.scrapQty.toString())));
-          if (already.plus(units).gt(line.plannedQty.toString())) {
-            throw new DomainError(ErrorCodes.VALIDACION, `Se ingresan más prendas que las planificadas (${line.plannedQty.toString()}). Ajustá la orden antes de ingresar el excedente.`);
-          }
-          if (dec(l.secondQty).gt(0) && !o.secondsWarehouseId) throw new DomainError(ErrorCodes.VALIDACION, 'La orden no tiene depósito para segunda selección.');
-          if (dispatch) {
-            const dl = dispatch.lines.find((x) => x.kind === 'GARMENT' && x.itemId === l.variantItemId);
-            const pend = dl ? dec(dl.qty.toString()).minus(dl.receivedQty.toString()) : dec(0);
-            if (units.gt(pend)) throw new DomainError(ErrorCodes.VALIDACION, `Se reciben más prendas que las enviadas al taller y pendientes (${pend.toString()}).`);
-            await tx.workshopDispatchLine.update({ where: { id: dl!.id }, data: { receivedQty: { increment: units.toString() } } });
-          }
-          const [g] = await this.garments(tx, [{ variantItemId: l.variantItemId, qty: units.toString() }]);
-          const est = estimateUnitCost(bom, g!, costMap, rate?.price.toString() ?? '0', unitExtra);
-
-          // Backflush del taller: consume la ficha teórica por las prendas recibidas.
-          if (wsWh) {
-            const theo = theoreticalConsumption(bom, g!);
-            const unitIds = await this.unitItemIds(tx, [...theo.keys()]);
-            for (const [materialItemId, rawQty] of theo) {
-              const qty = unitIds.has(materialItemId) ? rawQty.ceil() : rawQty;
-              const r = await this.requirement(tx, ctx, o, materialItemId);
-              const atWs = dec(r.atWorkshopQty.toString());
-              const take = qty.gt(atWs) ? atWs : qty;
-              if (qty.gt(atWs)) {
-                const item = await tx.item.findUnique({ where: { id: materialItemId }, select: { sku: true } });
-                warnings.push(`${item?.sku}: la ficha indica ${qty.toString()} y el taller tenía ${atWs.toString()} de esta orden.`);
-              }
-              if (take.gt(0)) {
-                await this.stock.moveOutFifo(tx, ctx, {
-                  itemId: materialItemId, warehouseId: wsWh.id, type: 'PROD_ISSUE', qty: take.toString(),
-                  sourceDocType: SRC, sourceDocId: o.id, sourceLineId: r.id, reason: `Consumo taller ${number}`,
-                });
-                await tx.productionRequirement.update({ where: { id: r.id }, data: { atWorkshopQty: { decrement: take.toString() }, consumedQty: { increment: take.toString() } } });
-                r.atWorkshopQty = new Prisma.Decimal(atWs.minus(take).toString());
-              }
-            }
-          }
-
-          const outLine = await tx.productionOutputLine.create({
-            data: {
-              companyId: ctx.companyId, outputId: out.id, variantItemId: l.variantItemId, approvedQty: l.approvedQty, secondQty: l.secondQty,
-              scrapQty: l.scrapQty, defectReasonId: l.defectReasonId ?? null, unitCost: est.total.toString(), workshopRate: rate?.price ?? null,
-            },
-          });
-          if (dec(l.approvedQty).gt(0)) {
-            await this.stock.move(tx, ctx, {
-              itemId: l.variantItemId, warehouseId: o.outputWarehouseId, type: 'PROD_OUTPUT', qty: l.approvedQty, unitCost: est.total.toString(),
-              sourceDocType: SRC, sourceDocId: o.id, sourceLineId: outLine.id, reason: `Ingreso ${number}`,
-            });
-          }
-          if (dec(l.secondQty).gt(0)) {
-            await this.stock.move(tx, ctx, {
-              itemId: l.variantItemId, warehouseId: o.secondsWarehouseId!, type: 'PROD_OUTPUT', qty: l.secondQty, unitCost: est.total.toString(),
-              sourceDocType: SRC, sourceDocId: o.id, sourceLineId: outLine.id, reason: `Segunda selección ${number}`,
-            });
-          }
-          await tx.productionOrderLine.update({
-            where: { id: line.id },
-            data: { goodQty: { increment: l.approvedQty }, secondQty: { increment: l.secondQty }, scrapQty: { increment: l.scrapQty } },
-          });
-        }
-        if (dispatch) {
-          const lines = await tx.workshopDispatchLine.findMany({ where: { dispatchId: dispatch.id, kind: 'GARMENT' } });
-          const done = lines.every((x) => dec(x.receivedQty.toString()).gte(x.qty.toString()));
-          await tx.workshopDispatch.update({ where: { id: dispatch.id }, data: { status: done ? 'RECEIVED' : 'PARTIALLY_RECEIVED' } });
-        }
-        // Producción propia: lo que la planta no retiró explícitamente se consume según la ficha.
-        // Si falta material (p. ej. la compra todavía no se recibió) queda pendiente y se avisa.
-        let pendingConsumption: { materialItemId: string; sku?: string; qty: string }[] = [];
-        if (!dispatch) {
-          const res = await this.consumeGap(tx, ctx, o, `Consumo según ficha ${number}`, true);
-          pendingConsumption = res.missing;
-          for (const m of res.missing) {
-            warnings.push(`${m.sku}: faltan ${m.qty} en el depósito de materiales; el consumo queda pendiente. Cuando lo recibas, usá «Consumir según ficha».`);
-          }
-        }
-        // Si se ingresó todo lo planificado, la orden queda terminada (lista para cerrar).
-        const after = await tx.productionOrderLine.findMany({ where: { orderId: id } });
-        const complete = after.every((x) => dec(x.goodQty.toString()).plus(x.secondQty.toString()).plus(x.scrapQty.toString()).gte(x.plannedQty.toString()));
-        await tx.productionOrder.update({ where: { id }, data: { status: complete ? 'COMPLETED' : 'IN_PROGRESS', version: { increment: 1 } } });
-        await this.audit.log(tx, ctx, { entity: 'production_output', entityId: out.id, action: 'create', diff: { number, order: o.number, warnings } });
-        return { id: out.id, number, warnings, pendingConsumption };
+        return this.registerOutput(tx, ctx, o, input);
       },
       { idempotent: true, timeoutMs: 60_000 },
     );
+  }
+
+  /** Ingreso de prendas terminadas (con control de calidad): lo aprobado entra a stock con su costo estimado. */
+  private async registerOutput(tx: Tx, ctx: RequestContext, o: Order, input: ProductionOutputCreateInput) {
+    this.assertActive(o);
+    if (!o.techSheetVersionId) throw new DomainError(ErrorCodes.TRANSICION_INVALIDA, 'La orden no está liberada.');
+    const dispatch = input.dispatchId
+      ? await tx.workshopDispatch.findUnique({ where: { id: input.dispatchId }, include: { lines: true } })
+      : null;
+    if (input.dispatchId && (!dispatch || dispatch.orderId !== o.id)) throw new DomainError(ErrorCodes.VALIDACION, 'El envío no corresponde a esta orden.');
+    if (dispatch && dispatch.status === 'CLOSED') throw new DomainError(ErrorCodes.TRANSICION_INVALIDA, 'El envío ya está cerrado.');
+    const workshopId = dispatch?.workshopId ?? null;
+    const rate = workshopId ? await currentWorkshopRate(tx, workshopId, o.productId) : null;
+    if (workshopId && !rate) {
+      throw new DomainError(ErrorCodes.VALIDACION, 'No hay tarifa cargada para este taller y modelo. Cargala en Configuración de producción.');
+    }
+    const bom = await this.bom(tx, o.techSheetVersionId);
+    const wsWh = workshopId ? await this.workshopWarehouse(tx, workshopId) : null;
+    const outputs = await tx.productionOutputLine.findMany({ where: { output: { orderId: o.id } } });
+    const number = `IP-${await this.numbering.next(tx, ctx.companyId, 'PRODUCTION_OUTPUT', '', 6)}`;
+    const out = await tx.productionOutput.create({
+      data: { companyId: ctx.companyId, number, orderId: o.id, workshopId, dispatchId: dispatch?.id ?? null, notes: input.notes, createdBy: ctx.userId },
+    });
+
+    const costMap = await this.materialCostMap(tx, [...new Set(bom.flatMap((b) => [b.materialItemId, ...Object.values(b.colorMap)]).filter((x): x is string => !!x))], o.materialsWarehouseId);
+    // Corte siempre; mano de obra propia solo si se confeccionó en planta (si vino de un taller, va su tarifa).
+    const extras = await this.unitExtras(tx, ctx.companyId, o.techSheetVersionId);
+    const unitExtra = { cutting: extras.cutting, labor: workshopId ? 0 : extras.labor };
+    const warnings: string[] = [];
+    const touched = input.lines.flatMap((l) => [
+      { itemId: l.variantItemId, warehouseId: o.outputWarehouseId },
+      ...(o.secondsWarehouseId ? [{ itemId: l.variantItemId, warehouseId: o.secondsWarehouseId }] : []),
+    ]);
+    await this.stock.prelock(tx, ctx.companyId, touched);
+
+    for (const l of input.lines) {
+      const line = o.lines.find((x) => x.variantItemId === l.variantItemId);
+      if (!line) throw new DomainError(ErrorCodes.VALIDACION, 'Hay prendas que no son de esta orden.');
+      const units = dec(l.approvedQty).plus(l.secondQty).plus(l.scrapQty);
+      if (units.lte(0)) continue;
+      const already = sum(outputs.filter((x) => x.variantItemId === l.variantItemId).map((x) => dec(x.approvedQty.toString()).plus(x.secondQty.toString()).plus(x.scrapQty.toString())));
+      if (already.plus(units).gt(line.plannedQty.toString())) {
+        throw new DomainError(ErrorCodes.VALIDACION, `Se ingresan más prendas que las planificadas (${line.plannedQty.toString()}). Ajustá la orden antes de ingresar el excedente.`);
+      }
+      if (dec(l.secondQty).gt(0) && !o.secondsWarehouseId) throw new DomainError(ErrorCodes.VALIDACION, 'La orden no tiene depósito para segunda selección.');
+      if (dispatch) {
+        const dl = dispatch.lines.find((x) => x.kind === 'GARMENT' && x.itemId === l.variantItemId);
+        const pend = dl ? dec(dl.qty.toString()).minus(dl.receivedQty.toString()) : dec(0);
+        if (units.gt(pend)) throw new DomainError(ErrorCodes.VALIDACION, `Se reciben más prendas que las enviadas al taller y pendientes (${pend.toString()}).`);
+        await tx.workshopDispatchLine.update({ where: { id: dl!.id }, data: { receivedQty: { increment: units.toString() } } });
+      }
+      const [g] = await this.garments(tx, [{ variantItemId: l.variantItemId, qty: units.toString() }]);
+      const est = estimateUnitCost(bom, g!, costMap, rate?.price.toString() ?? '0', unitExtra);
+
+      // Backflush del taller: consume la ficha teórica por las prendas recibidas.
+      if (wsWh) {
+        const theo = theoreticalConsumption(bom, g!);
+        const unitIds = await this.unitItemIds(tx, [...theo.keys()]);
+        for (const [materialItemId, rawQty] of theo) {
+          const qty = unitIds.has(materialItemId) ? rawQty.ceil() : rawQty;
+          const r = await this.requirement(tx, ctx, o, materialItemId);
+          const atWs = dec(r.atWorkshopQty.toString());
+          const take = qty.gt(atWs) ? atWs : qty;
+          if (qty.gt(atWs)) {
+            const item = await tx.item.findUnique({ where: { id: materialItemId }, select: { sku: true } });
+            warnings.push(`${item?.sku}: la ficha indica ${qty.toString()} y el taller tenía ${atWs.toString()} de esta orden.`);
+          }
+          if (take.gt(0)) {
+            await this.stock.moveOutFifo(tx, ctx, {
+              itemId: materialItemId, warehouseId: wsWh.id, type: 'PROD_ISSUE', qty: take.toString(),
+              sourceDocType: SRC, sourceDocId: o.id, sourceLineId: r.id, reason: `Consumo taller ${number}`,
+            });
+            await tx.productionRequirement.update({ where: { id: r.id }, data: { atWorkshopQty: { decrement: take.toString() }, consumedQty: { increment: take.toString() } } });
+            r.atWorkshopQty = new Prisma.Decimal(atWs.minus(take).toString());
+          }
+        }
+      }
+
+      const outLine = await tx.productionOutputLine.create({
+        data: {
+          companyId: ctx.companyId, outputId: out.id, variantItemId: l.variantItemId, approvedQty: l.approvedQty, secondQty: l.secondQty,
+          scrapQty: l.scrapQty, defectReasonId: l.defectReasonId ?? null, unitCost: est.total.toString(), workshopRate: rate?.price ?? null,
+        },
+      });
+      if (dec(l.approvedQty).gt(0)) {
+        await this.stock.move(tx, ctx, {
+          itemId: l.variantItemId, warehouseId: o.outputWarehouseId, type: 'PROD_OUTPUT', qty: l.approvedQty, unitCost: est.total.toString(),
+          sourceDocType: SRC, sourceDocId: o.id, sourceLineId: outLine.id, reason: `Ingreso ${number}`,
+        });
+      }
+      if (dec(l.secondQty).gt(0)) {
+        await this.stock.move(tx, ctx, {
+          itemId: l.variantItemId, warehouseId: o.secondsWarehouseId!, type: 'PROD_OUTPUT', qty: l.secondQty, unitCost: est.total.toString(),
+          sourceDocType: SRC, sourceDocId: o.id, sourceLineId: outLine.id, reason: `Segunda selección ${number}`,
+        });
+      }
+      await tx.productionOrderLine.update({
+        where: { id: line.id },
+        data: { goodQty: { increment: l.approvedQty }, secondQty: { increment: l.secondQty }, scrapQty: { increment: l.scrapQty } },
+      });
+    }
+    if (dispatch) {
+      const lines = await tx.workshopDispatchLine.findMany({ where: { dispatchId: dispatch.id, kind: 'GARMENT' } });
+      const done = lines.every((x) => dec(x.receivedQty.toString()).gte(x.qty.toString()));
+      await tx.workshopDispatch.update({ where: { id: dispatch.id }, data: { status: done ? 'RECEIVED' : 'PARTIALLY_RECEIVED' } });
+    }
+    // Producción propia: lo que la planta no retiró explícitamente se consume según la ficha, haya o no
+    // stock (el costo no puede depender de que el stock esté al día). Lo que faltaba se avisa.
+    const pendingConsumption: { materialItemId: string; sku?: string; qty: string }[] = [];
+    if (!dispatch) {
+      const res = await this.consumeGap(tx, ctx, o, `Consumo según ficha ${number}`);
+      for (const m of res.short) {
+        warnings.push(`${m.sku}: se consumieron ${m.qty} más de lo que había en stock; el saldo quedó negativo y se costeó con el último costo. Revisá el stock de ese insumo.`);
+      }
+    }
+    // Si se ingresó todo lo planificado, la orden queda terminada (lista para cerrar).
+    const after = await tx.productionOrderLine.findMany({ where: { orderId: o.id } });
+    const complete = after.every((x) => dec(x.goodQty.toString()).plus(x.secondQty.toString()).plus(x.scrapQty.toString()).gte(x.plannedQty.toString()));
+    await tx.productionOrder.update({ where: { id: o.id }, data: { status: complete ? 'COMPLETED' : 'IN_PROGRESS', version: { increment: 1 } } });
+    await this.audit.log(tx, ctx, { entity: 'production_output', entityId: out.id, action: 'create', diff: { number, order: o.number, warnings } });
+    return { id: out.id, number, warnings, pendingConsumption };
   }
 
   // ─── Cierre y cancelación ───
@@ -763,7 +765,7 @@ export class ProductionService {
       async (tx) => {
         const o = await this.lock(tx, id);
         this.assertActive(o);
-        const res = await this.consumeGap(tx, ctx, o, `Consumo según ficha ${o.number}`, false);
+        const res = await this.consumeGap(tx, ctx, o, `Consumo según ficha ${o.number}`);
         if (!res.consumed) throw new DomainError(ErrorCodes.VALIDACION, 'No hay consumos pendientes: lo entregado cubre la ficha de las prendas ingresadas.');
         await this.audit.log(tx, ctx, { entity: 'production_order', entityId: id, action: 'consume_by_sheet', diff: { materials: res.consumed } });
         return this.detailInTx(tx, ctx, id);
@@ -772,12 +774,30 @@ export class ProductionService {
     );
   }
 
-  close(ctx: RequestContext, id: string, input: { acceptPendingConsumption?: boolean; reason?: string | null } = {}) {
+  /**
+   * Cierra la orden y calcula el costo real. Con `lines` primero ingresa a stock las prendas terminadas
+   * (lo mismo que «Ingresos y calidad», en la misma operación): así cerrar con 95 de 100 OK deja las 95 en stock.
+   * No se cierra una orden sin prendas ingresadas (si no se produjo nada, se cancela).
+   */
+  close(ctx: RequestContext, id: string, input: { acceptPendingConsumption?: boolean; reason?: string | null; lines?: ProductionOutputCreateInput['lines'] } = {}) {
     return this.uow.run(
       ctx,
       async (tx) => {
-        const o = await this.lock(tx, id);
-        if (!['IN_PROGRESS', 'COMPLETED'].includes(o.status)) throw new DomainError(ErrorCodes.TRANSICION_INVALIDA, 'Solo se cierran órdenes en curso o terminadas.');
+        let o = await this.lock(tx, id);
+        if (!['RELEASED', 'IN_PROGRESS', 'COMPLETED'].includes(o.status)) throw new DomainError(ErrorCodes.TRANSICION_INVALIDA, 'Solo se cierran órdenes en curso o terminadas.');
+        let warnings: string[] = [];
+        if (input.lines?.length) {
+          warnings = (await this.registerOutput(tx, ctx, o, { dispatchId: null, notes: null, lines: input.lines })).warnings;
+          o = await this.lock(tx, id);
+        }
+        const produced = o.lines.some((l) => dec(l.goodQty.toString()).plus(l.secondQty.toString()).plus(l.scrapQty.toString()).gt(0));
+        if (!produced) {
+          throw new DomainError(
+            ErrorCodes.VALIDACION,
+            'Antes de cerrar, ingresá a stock las prendas terminadas (cuántas salieron OK por talle). Si no se produjo nada, cancelá la orden.',
+            422,
+          );
+        }
         await this.assertNothingAtWorkshop(tx, o);
         // Sin consumo de materiales el costo real queda subvaluado: se exige registrarlo o justificarlo.
         const gaps = await this.consumptionGap(tx, o);
@@ -787,7 +807,7 @@ export class ProductionService {
             ErrorCodes.VALIDACION,
             `Falta registrar el consumo de materiales según la ficha: ${gaps.map((g) => `${items.find((i) => i.id === g.materialItemId)?.sku} (${g.qty.toString()})`).join(', ')}. Usá «Consumir según ficha» (si el material todavía no está en stock, registrá antes la recepción de la compra) o cerrá indicando por qué se usó menos.`,
             422,
-            { pendingConsumption: gaps.map((g) => ({ materialItemId: g.materialItemId, qty: g.qty.toString() })) },
+            { pendingConsumption: gaps.map((g) => ({ materialItemId: g.materialItemId, sku: items.find((i) => i.id === g.materialItemId)?.sku, qty: g.qty.toString() })) },
           );
         }
         if (gaps.length && !input.reason?.trim()) throw new DomainError(ErrorCodes.VALIDACION, 'Indicá el motivo para cerrar sin registrar todo el consumo de materiales.');
@@ -800,9 +820,9 @@ export class ProductionService {
           diff: { unitCost: snap.unitCost.toString(), total: snap.total.toString(), ...(gaps.length ? { pendingConsumption: gaps.map((g) => ({ materialItemId: g.materialItemId, qty: g.qty.toString() })) } : {}) },
           reason: gaps.length ? input.reason ?? undefined : undefined,
         });
-        return { id, cost: snap };
+        return { id, cost: snap, warnings };
       },
-      { idempotent: true },
+      { idempotent: true, timeoutMs: 60_000 },
     );
   }
 
