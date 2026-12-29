@@ -14,3 +14,7 @@ web.log
 e2e/test-results
 .vercel
 video-demo-erp/
+
+# Datos reales del cliente (Excel convertido): no se suben al repositorio.
+apps/api/prisma/seed/private/
+.credenciales-produccion.txt
