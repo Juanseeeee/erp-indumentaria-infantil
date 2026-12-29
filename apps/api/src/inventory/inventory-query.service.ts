@@ -50,6 +50,9 @@ export class InventoryQueryService {
         LEFT JOIN stock_balances b ON b.item_id = i.id
           AND (${q.warehouseId ?? null}::uuid IS NULL OR b.warehouse_id = ${q.warehouseId ?? null}::uuid)
         WHERE i.is_active
+          AND (NOT ${q.onlyInWarehouse} OR ${q.warehouseId ?? null}::uuid IS NULL OR EXISTS (
+            SELECT 1 FROM stock_balances wb
+            WHERE wb.item_id = i.id AND wb.warehouse_id = ${q.warehouseId ?? null}::uuid AND (wb.on_hand <> 0 OR wb.reserved <> 0)))
           AND (${q.kind ?? null}::text IS NULL OR i.kind::text = ${q.kind ?? null}::text)
           AND (${search}::text IS NULL OR i.sku ILIKE ${search} OR i.name ILIKE ${search} OR i.barcode = ${q.q ?? null})
         GROUP BY i.id, u.code

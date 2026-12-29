@@ -88,15 +88,16 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: Permissio
     name: 'Propietario / Dirección',
     permissions: ALL_PERMISSIONS.filter((p) => p !== 'roles.manage' && p !== 'users.manage'),
   },
+  /** Administración (facturación, remitos, cobros, pagos, compras, stock): todo menos producción y la gestión de usuarios y roles. */
   ADMIN: {
     name: 'Administración',
-    permissions: P(
-      'settings.company.view', 'parties.view', 'parties.create', 'parties.edit', 'parties.credit.view',
-      'catalog.view', 'materials.view', 'inventory.view', 'costs.view', 'data.export', 'data.import',
-      'purchasing.view', 'purchasing.invoice', 'accounts.payable.view', 'production.view', 'production.settle',
-      'sales.view', 'sales.order', 'sales.credit.override', 'sales.invoice', 'sales.prices.manage',
-      'sales.commissions.manage', 'accounts.receivable.view', 'receivables.collect', 'taxes.vat.edit',
-      'treasury.view', 'treasury.accounts.manage', 'treasury.move', 'payables.pay', 'periods.close', 'executive.view', 'alerts.manage',
+    permissions: ALL_PERMISSIONS.filter(
+      (p) =>
+        !p.startsWith('production.') &&
+        !p.startsWith('techsheets.') &&
+        p !== 'settings.production' &&
+        p !== 'users.manage' &&
+        p !== 'roles.manage',
     ),
   },
   PURCHASING: {

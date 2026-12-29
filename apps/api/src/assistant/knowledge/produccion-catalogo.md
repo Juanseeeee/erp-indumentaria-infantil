@@ -30,7 +30,7 @@ Base de conocimiento del módulo de catálogo (modelos y variantes), materias pr
 | `costs.view` | Ver costos (pestaña Costos de la OP, costo estimado de la ficha, último costo de materiales) |
 | `purchasing.order` | Botón «Pedir faltantes a Compras» de una OP |
 
-Roles predefinidos relevantes: **Producción** (casi todo producción, fichas, config. de producción, costos, `purchasing.order`; no liquida talleres), **Depósito** (materiales, calidad, talleres; no planifica), **Operario de planta** (solo `production.view` y `production.report`), **Administración** (ve producción y liquida talleres), **Compras** (materiales y ve producción y fichas). Si a alguien no le aparece un botón, casi siempre es porque le falta el permiso correspondiente.
+Roles predefinidos relevantes: **Producción** (casi todo producción, fichas, config. de producción, costos, `purchasing.order`; no liquida talleres: eso lo hace Dirección), **Depósito** (materiales, calidad, talleres; no planifica), **Operario de planta** (solo `production.view` y `production.report`), **Administración** (todo menos producción y fichas técnicas: no ve ni liquida órdenes ni talleres; tampoco administra usuarios ni roles), **Compras** (materiales y ve producción y fichas). Si a alguien no le aparece un botón, casi siempre es porque le falta el permiso correspondiente.
 
 ---
 

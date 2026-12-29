@@ -251,6 +251,8 @@ export const StockQuerySchema = ListQuerySchema.extend({
   warehouseId: zUuid().optional(),
   kind: z.enum(['VARIANT', 'MATERIAL']).optional(),
   onlyCritical: zQueryBool().default(false),
+  /** Con `warehouseId`: solo artículos con existencia o reserva en ese depósito (vista de stock). */
+  onlyInWarehouse: zQueryBool().default(false),
 });
 
 export const KardexQuerySchema = z.object({

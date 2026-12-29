@@ -14,6 +14,14 @@ import type { RequestContext } from '../common/context';
 import { UnitOfWork } from '../common/unit-of-work';
 import { AuditService, NumberingService, shallowDiff } from '../common/common.service';
 
+/**
+ * Nombre de la variante: modelo + acabado + talle. El acabado genérico «Único» y el talle único «U»
+ * no aportan nada y se omiten («MANTA X» en vez de «MANTA X Único U»).
+ */
+const isGeneric = (v: string) => ['unico', 'u'].includes(v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase());
+export const variantName = (product: string, color: { name: string }, size: { code: string }) =>
+  [product, isGeneric(color.name) ? '' : color.name, isGeneric(size.code) ? '' : size.code].filter(Boolean).join(' ');
+
 const ProductListQuery = ListQuerySchema.extend({
   categoryId: z.string().uuid().optional(),
   collectionId: z.string().uuid().optional(),
@@ -155,7 +163,7 @@ export class CatalogService {
             kind: 'VARIANT',
             sku: buildSku(pattern, { model: product.code, color: color.code, size: size.code }),
             barcode: buildInternalEan13(seq),
-            name: `${product.name} ${color.name} ${size.code}`,
+            name: variantName(product.name, color, size),
             baseUomId: unit.id,
           },
         });
@@ -178,7 +186,7 @@ export class CatalogService {
     for (const v of variants) {
       const c = colors.find((x) => x.id === v.colorId)!;
       const s = sizes.find((x) => x.id === v.sizeId)!;
-      await tx.item.update({ where: { id: v.itemId }, data: { name: `${product.name} ${c.name} ${s.code}` } });
+      await tx.item.update({ where: { id: v.itemId }, data: { name: variantName(product.name, c, s) } });
     }
   }
 

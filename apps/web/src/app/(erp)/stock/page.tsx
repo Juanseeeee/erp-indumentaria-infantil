@@ -38,7 +38,7 @@ function StockList() {
   const q = useDebounced(search);
   const { data, isLoading } = useQuery({
     queryKey: ['stock', q, page, warehouseId, kind, onlyCritical],
-    queryFn: () => api.get<{ total: number; rows: Row[] }>(`/inventory/stock${qs({ q, page, pageSize: 50, warehouseId, kind, onlyCritical })}`),
+    queryFn: () => api.get<{ total: number; rows: Row[] }>(`/inventory/stock${qs({ q, page, pageSize: 50, warehouseId, onlyInWarehouse: !!warehouseId, kind, onlyCritical })}`),
   });
 
   const columns: ColumnDef<Row, unknown>[] = [
